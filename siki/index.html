@@ -22,20 +22,20 @@
     <meta name="description" content="有名な俳句から「季語」を朱ペンで囲み、その季節を当てる学習ゲーム。芭蕉・蕪村・一茶・子規など13人の俳人、90句を収録。小学校高学年の国語（俳句・季語）の学習や、授業・家庭学習に。ふりがな・読み上げつき。">
     <meta name="keywords" content="俳句,季語,季節,学習アプリ,教育アプリ,知育アプリ,国語,小学校,松尾芭蕉,与謝蕪村,小林一茶,正岡子規,ota tools">
     <meta name="author" content="太田圭一">
-    <link rel="canonical" href="https://otatools.github.io/toolbox/kigo/">
+    <link rel="canonical" href="https://otatools.github.io/toolbox/siki/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="ota tools">
     <meta property="og:title" content="四季を、詠む 〜季語を見つけよう〜">
     <meta property="og:description" content="有名な俳句から季語を朱ペンで囲み、その季節を当てる学習ゲーム。13人の俳人・90句を収録。小学校高学年向け。">
-    <meta property="og:url" content="https://otatools.github.io/toolbox/kigo/">
-    <meta property="og:image" content="https://otatools.github.io/toolbox/kigo/ogimage.png">
+    <meta property="og:url" content="https://otatools.github.io/toolbox/siki/">
+    <meta property="og:image" content="https://otatools.github.io/toolbox/siki/ogimage.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:locale" content="ja_JP">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="四季を、詠む 〜季語を見つけよう〜">
     <meta name="twitter:description" content="有名な俳句から季語を朱ペンで囲み、その季節を当てる学習ゲーム。13人の俳人・90句を収録。">
-    <meta name="twitter:image" content="https://otatools.github.io/toolbox/kigo/ogimage.png">
+    <meta name="twitter:image" content="https://otatools.github.io/toolbox/siki/ogimage.png">
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -46,8 +46,8 @@
       "operatingSystem": "Web",
       "browserRequirements": "Requires JavaScript",
       "inLanguage": "ja",
-      "url": "https://otatools.github.io/toolbox/kigo/",
-      "image": "https://otatools.github.io/toolbox/kigo/ogimage.png",
+      "url": "https://otatools.github.io/toolbox/siki/",
+      "image": "https://otatools.github.io/toolbox/siki/ogimage.png",
       "description": "有名な俳句から「季語」を朱ペンで囲み、その季節を当てる学習ゲーム。芭蕉・蕪村・一茶・子規など13人の俳人、90句を収録。小学校高学年の国語学習向け。",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "JPY" },
@@ -7291,6 +7291,34 @@ html.crt-run, html.crt-run body { background: #000 !important; overflow: hidden;
         if (window.ResizeObserver) new ResizeObserver(check).observe(card);
         new MutationObserver(() => requestAnimationFrame(check)).observe(card, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
     })();
+</script>
+<script type="module">
+    // アプリ固有のID
+    const THIS_APP_ID = "43";
+    const PORTAL_APP_ID = "otatoolssite-v1";
+    const firebaseConfig = { apiKey: "AIzaSyB4fpt6ffIuTBDJo_9g37kYr6KOWNgIcEY", authDomain: "otatoolssite.firebaseapp.com", projectId: "otatoolssite", storageBucket: "otatoolssite.firebasestorage.app", messagingSenderId: "20522292752", appId: "1:20522292752:web:22fba7fecb61736593dc95" };
+    const d = new Date();
+    const todayStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const storageKey = `ota_visited_${THIS_APP_ID}`;
+    let counted = false;
+    try { counted = (localStorage.getItem(storageKey) === todayStr); } catch (e) {}
+    if (!counted) countView();
+    async function countView() {
+        try {
+            const [{ initializeApp }, { getAuth, signInAnonymously }, { getFirestore, doc, setDoc, updateDoc, increment, getDoc }] = await Promise.all([
+                import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+                import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
+                import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+            ]);
+            const app = initializeApp(firebaseConfig, "ota-views");
+            const db = getFirestore(app);
+            await signInAnonymously(getAuth(app));
+            const docRef = doc(db, 'artifacts', PORTAL_APP_ID, 'public', 'data', 'app_views', THIS_APP_ID);
+            const docSnap = await getDoc(docRef);
+            if (docSnap.exists()) { await updateDoc(docRef, { count: increment(1) }); } else { await setDoc(docRef, { count: 1 }); }
+            try { localStorage.setItem(storageKey, todayStr); } catch (e) {}
+        } catch (e) { console.error("閲覧数のカウントに失敗しました:", e); }
+    }
 </script>
 </body>
 </html>
