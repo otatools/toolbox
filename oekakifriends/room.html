@@ -596,7 +596,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
         </div>
         <button type="button" class="btn btn-sub" style="margin-top:10px;" onclick="leaveRoomToMenu()">メインメニューへもどる</button>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.3.6 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.3.7 | ota tools</div>
     </div>
 </div>
 
@@ -794,7 +794,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "3.6";
+const APP_VERSION = "3.7";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -970,6 +970,17 @@ const isHost = sessionStorage.getItem('friends_isHost') === "1";
 // ゲームが始まったあとに切断されても connected が true のまま残りつづけていた
 // （部屋そうじツールが「今つながっている部屋」を大量に数えていた原因）。
 // cancel() のあとは、この関数で予約を付けなおすこと。
+// 通信量の実測用：この端末が受け取ったデータの大きさ（バイト）を、種類ごとに足しておく。
+// ブラウザのコンソールで __traffic() と打つと見られる（どこが多いかを数字で確かめるため）。
+window.__trafficBytes = {};
+function __tr(cat, v) {
+    try { window.__trafficBytes[cat] = (window.__trafficBytes[cat] || 0) + (v == null ? 4 : JSON.stringify(v).length); } catch (e) {}
+}
+window.__traffic = () => {
+    const o = Object.assign({}, window.__trafficBytes);
+    o['合計'] = Object.values(window.__trafficBytes).reduce((a, b) => a + b, 0);
+    return o;
+};
 function rearmConnectedFlag() {
     try { db.ref(`casual_rooms/${myRoom}/users/${myUid}/connected`).onDisconnect().set(false); } catch (e) {}
 }
@@ -1230,7 +1241,7 @@ function drawViewerSeg(seg, w, h) {
     // キャンバス（vctx）でも、描いている人とまったく同じ塗りつぶし処理
     // （floodFillOn）を自分のがめんの上で実行する。画像をまるごと送るより、
     // ずっと通信量が少ない（viewerFloodFillAt・floodFillOn参照）。
-    if (seg.t === 'fill') { viewerFloodFillAt(seg.x, seg.y, seg.c); return; }
+    if (seg.t === 'fill') { viewerFloodFillAt(seg.x, seg.y, seg.c, seg); return; }
     // 「ぜんぶ消す」も、結果が決まりきっている（真っ白になるだけ）操作なので、
     // 画像を送らずこの小さな指示だけで再現する。
     if (seg.t === 'clearall') { vctx.clearRect(0, 0, w, h); return; }
@@ -1380,12 +1391,16 @@ canvas.onpointerdown = e => {
     if (isFillMode) {
         pushUndoSnapshot();
         const scaleX = canvas.width / r.width, scaleY = canvas.height / r.height;
-        floodFillAt((e.clientX - r.left) * scaleX, (e.clientY - r.top) * scaleY, penColor);
+        const fillInfo = floodFillAt((e.clientX - r.left) * scaleX, (e.clientY - r.top) * scaleY, penColor) || {};
         // 塗りつぶしの結果を画像にして送るのではなく、「どこを・何色で塗ったか」という
         // 小さな情報（ペンの点や線と同じ経路・同じ考え方）だけを送る。見ている人の
         // 画面では、届いたこの情報をもとに自分のがめんの上で同じ塗りつぶしを実行する
         // （viewerFloodFillAt参照）ので、画像を送るよりずっと通信量が少ない。
-        liveSegBuffer.push({ t: 'fill', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, c: penColor, g: strokeGen });
+        // ma・mf・sc は「描いた人の画面で、実際にどこが塗られたか」のあらい地図（floodFillOn参照）。
+        // 見ている人の画面は大きさがちがうので、自分で塗るだけだと、線のすき間がぎりぎりの絵で
+        // 「描いた人は中だけ塗れたのに、見ている人は外まではみ出す」ような食いちがいが起きる。
+        // この地図をいっしょに送って、見ている人の塗りつぶしを描いた人の結果に合わせる。
+        liveSegBuffer.push({ t: 'fill', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, c: penColor, g: strokeGen, ma: fillInfo.ma, mf: fillInfo.mf, sc: fillInfo.sc });
         flushLiveSegments(); // 単発の操作なので、ためずにすぐ送る
         // 塗りつぶしは1回ごとの単発の操作なので、押しっぱなしのペン・消しゴムとはちがい、
         // 塗ったらすぐ元のペンに戻しておく（連続してあちこち塗りつぶしたいときとちがい、
@@ -1493,36 +1508,103 @@ function upload() { flushLiveSegments(); }
 // （p:[x,y,x,y,...]）として送る。1点あたり約10バイトで、およそ15分の1になる。
 // 受け取る側は、expandSegsで元の線（t:'line'）に戻してから、今までと同じ処理をする。
 // （古いバージョンの画面は折れ線を読めないので、appConfig/minVersionを上げて更新させる。）
+// 【通信量の注意・その2】折れ線にまとめたあとも、線の情報が通信量のいちばん大きな部分だった
+// （ペンは1秒に60回ほど動くので、ゆっくり描くと1ピクセルも動いていない点が大量にできる）。
+// そこで (1) 前に送った点からほとんど動いていない点（画面の横はばの0.35%未満）は送らない
+// （ひと筆の最初の点と最後の点は必ず送るので、線のつながり・閉じた形は変わらない）、
+// (2) 点は「前の点からどれだけ動いたか」（小さな整数）で送る（t:'pd'）、の2つを行う。
+// 受け取る側（expandSegs）は、古い形（t:'poly'）も新しい形（t:'pd'）も読める。
+const SEG_GRID = 4000;      // 座標のこまかさ（横はばを4000等分）
+const SEG_MIN_STEP = 14;    // これより近い点は送らない（14/4000 = 0.35%）
+const SEG_SIMPLIFY_EPS = 4; // ほぼまっすぐな部分の途中の点を省くときの、ゆるすずれ（4/4000 = 0.1%。横640pxで約0.6px）
+// 【通信量の注意・その3】ほぼまっすぐに動いている部分は、途中の点を送らなくても、最初と最後の点を
+// むすぶだけで同じ線になる。そこで、ひと続きの線ごとに「省いても線が SEG_SIMPLIFY_EPS 以上ずれない点」を
+// 省く（ダグラス・ポイカー法）。ひと続きの線の最初と最後の点は必ず残す。
+function simplifyPts(pts) {
+    const n = pts.length / 2;
+    if (n <= 2) return pts;
+    const keep = new Uint8Array(n);
+    keep[0] = 1; keep[n - 1] = 1;
+    const stack = [0, n - 1];
+    while (stack.length) {
+        const b = stack.pop(), a = stack.pop();
+        if (b - a < 2) continue;
+        const ax = pts[a * 2], ay = pts[a * 2 + 1], vx = pts[b * 2] - ax, vy = pts[b * 2 + 1] - ay;
+        const L = vx * vx + vy * vy;
+        let worst = -1, wi = -1;
+        for (let i = a + 1; i < b; i++) {
+            const px = pts[i * 2] - ax, py = pts[i * 2 + 1] - ay;
+            let t = L ? (px * vx + py * vy) / L : 0;
+            t = t < 0 ? 0 : (t > 1 ? 1 : t);
+            const ex = px - t * vx, ey = py - t * vy, d = ex * ex + ey * ey;
+            if (d > worst) { worst = d; wi = i; }
+        }
+        if (worst > SEG_SIMPLIFY_EPS * SEG_SIMPLIFY_EPS) { keep[wi] = 1; stack.push(a, wi, wi, b); }
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[i * 2], pts[i * 2 + 1]);
+    return out;
+}
 function packSegs(list) {
     const out = [];
-    let cur = null, lx = 0, ly = 0;
-    const q = v => Math.round(v * 10000);
+    let cur = null, abs = null, lx = 0, ly = 0, kx = 0, ky = 0, pending = false;
+    const q = v => Math.round(v * SEG_GRID);
     const f5 = v => Math.round(v * 100000) / 100000;
+    // ひと続きの線を終えるとき：まだ入れていない最後の点を必ず入れ、まっすぐな部分の点を省いてから、
+    // 「前の点からどれだけ動いたか」の形にして cur.p に入れる。
+    const closeRun = () => {
+        if (cur) {
+            if (pending) { abs.push(lx, ly); pending = false; }
+            const sp = simplifyPts(abs);
+            const p = [sp[0], sp[1]];
+            for (let i = 2; i < sp.length; i += 2) p.push(sp[i] - sp[i - 2], sp[i + 1] - sp[i - 1]);
+            cur.p = p;
+        }
+        cur = null; abs = null;
+    };
     for (const sg of list) {
         if (!sg) continue;
         if (sg.t === 'line') {
             const sq = Math.round(sg.s * 100000);
-            if (cur && cur.s === sq && cur.c === sg.c && cur.e === sg.e && cur.g === sg.g && lx === q(sg.x1) && ly === q(sg.y1)) {
-                lx = q(sg.x2); ly = q(sg.y2);
-                cur.p.push(lx, ly);
-                continue;
+            const x1 = q(sg.x1), y1 = q(sg.y1);
+            if (!(cur && cur.s === sq && cur.c === sg.c && cur.e === !!sg.e && cur.g === sg.g && lx === x1 && ly === y1)) {
+                closeRun();
+                cur = { t: 'pd', s: sq, c: sg.c, e: !!sg.e, g: sg.g, p: null };
+                out.push(cur);
+                abs = [x1, y1];
+                kx = x1; ky = y1;
             }
             lx = q(sg.x2); ly = q(sg.y2);
-            cur = { t: 'poly', s: sq, c: sg.c, e: !!sg.e, g: sg.g, p: [q(sg.x1), q(sg.y1), lx, ly] };
-            out.push(cur);
+            const dx = lx - kx, dy = ly - ky;
+            if (dx * dx + dy * dy >= SEG_MIN_STEP * SEG_MIN_STEP) { abs.push(lx, ly); kx = lx; ky = ly; pending = false; }
+            else pending = true;
             continue;
         }
-        cur = null;
+        closeRun();
         if (sg.t === 'dot') out.push({ t: 'dot', x: f5(sg.x), y: f5(sg.y), s: f5(sg.s), c: sg.c, e: !!sg.e, g: sg.g });
-        else if (sg.t === 'fill') out.push({ t: 'fill', x: f5(sg.x), y: f5(sg.y), c: sg.c, g: sg.g });
+        else if (sg.t === 'fill') {
+            const fo = { t: 'fill', x: f5(sg.x), y: f5(sg.y), c: sg.c, g: sg.g };
+            if (typeof sg.ma === 'string') { fo.ma = sg.ma; fo.mf = sg.mf || ''; fo.sc = sg.sc || ''; }
+            out.push(fo);
+        }
         else out.push(sg);
     }
+    closeRun();
     return out;
 }
 function expandSegs(list) {
     const out = [];
     (list || []).forEach(sg => {
-        if (sg && sg.t === 'poly' && sg.p) {
+        if (sg && sg.t === 'pd' && sg.p) {
+            const p = Array.isArray(sg.p) ? sg.p : Object.values(sg.p);
+            const sz = sg.s / 100000;
+            let x = p[0], y = p[1];
+            for (let i = 2; i + 1 < p.length; i += 2) {
+                const nx = x + p[i], ny = y + p[i + 1];
+                out.push({ t: 'line', x1: x / SEG_GRID, y1: y / SEG_GRID, x2: nx / SEG_GRID, y2: ny / SEG_GRID, s: sz, c: sg.c, e: !!sg.e, g: sg.g });
+                x = nx; y = ny;
+            }
+        } else if (sg && sg.t === 'poly' && sg.p) {
             const p = Array.isArray(sg.p) ? sg.p : Object.values(sg.p);
             const sz = sg.s / 100000;
             for (let i = 0; i + 3 < p.length; i += 2) {
@@ -1536,12 +1618,11 @@ function flushLiveSegments() {
     if (!liveSegBuffer.length) return;
     const list = packSegs(liveSegBuffer);
     liveSegBuffer = [];
+    // （受け取る側が使っていなかった uid と ts は、全員に配るだけ無駄なので送らない）
     db.ref(`live_draws/${myRoom}/segs`).push({
-        uid: myUid,
         round: currentProgressRoundNumber,
         seq: liveSeq,
-        list,
-        ts: Date.now()
+        list
     }).catch(() => {});
 }
 // 描き終わった瞬間に1回だけ呼ぶ、きれいな最終版のアップロード。こちらは今までどおり
@@ -1594,7 +1675,9 @@ async function changeOdai() {
     trackWordShown(nextWord);
 
     const updates = { usedWords: usedWords, 'state/correctAnswer': nextWord, 'state/correctCount': 0 };
-    Object.keys(data.users || {}).forEach(uid => { updates[`users/${uid}/isCorrect`] = false; });
+    // 【通信量の注意】参加者1人の情報が変わると、その人の情報が全員に配られる。全員ぶんを
+    // 毎回書きなおすと「人数×人数」ぶんの通信になるので、本当に変える必要がある人だけ書く。
+    Object.keys(data.users || {}).forEach(uid => { if (data.users[uid] && data.users[uid].isCorrect) updates[`users/${uid}/isCorrect`] = false; });
     canvasGen++;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // 見ている人の画面の絵も、いっしょに白紙にもどす（線の情報の中に「ぜんぶ消す」を入れて送る）
@@ -1807,8 +1890,10 @@ async function hostAdvanceRound() {
     const nextRoundNumber = (data.progress && data.progress.roundNumber || 0) + 1;
     const resetUpdates = {};
     Object.keys(data.users || {}).forEach(uid => {
-        resetUpdates[`users/${uid}/isCorrect`] = false;
-        resetUpdates[`users/${uid}/image`] = "";
+        // 【通信量の注意】本当に変える必要がある人だけ書く（全員ぶん書くと「人数×人数」ぶんの通信になる）
+        const ru = data.users[uid] || {};
+        if (ru.isCorrect) resetUpdates[`users/${uid}/isCorrect`] = false;
+        if (ru.image) resetUpdates[`users/${uid}/image`] = "";
     });
 
     const endType = (data.settings || {}).endType || "rounds";
@@ -2203,18 +2288,23 @@ function computeSidebarCapacity() {
 // usedWords（このゲームで出たお題の一覧）はホストが必要なときにonceで読むだけなので見張らない。
 // 1回の書きこみで複数の項目が変わったとき（update()）は、同じタイミングでまとめて届くので、
 // 少し待ってから1回だけ処理する（途中の半端な状態で画面を作らないため）。
-const ROOM_VALUE_KEYS = ['hostUid', 'createdAt', 'settings', 'turnOrder', 'progress', 'state', 'hostSessionId', 'pendingSettings'];
+// state（ゲームの進行状態）だけは、さらに細かく「中の項目ごと」に受け取る（下のstateRef）。
+// stateは正解が出るたび（correctCount）・カウントダウンの1秒ごとに書きかわるので、丸ごと受け取ると、
+// そのたびに前回の正解発表の情報（lastResult。正解者の名前の一覧など）まで全員に配りなおしてしまうため。
+const ROOM_VALUE_KEYS = ['hostUid', 'createdAt', 'settings', 'turnOrder', 'progress', 'hostSessionId', 'pendingSettings'];
 function subscribeRoomData(onData) {
     const parts = {};
     const users = {};
     const loaded = {};
-    let usersLoaded = false;
+    const stateObj = {};
+    let usersLoaded = false, stateLoaded = false;
     let scheduled = false;
     function dispatch() {
         scheduled = false;
-        if (!usersLoaded || !ROOM_VALUE_KEYS.every(k => loaded[k])) return; // 最初は全部そろってから
+        if (!usersLoaded || !stateLoaded || !ROOM_VALUE_KEYS.every(k => loaded[k])) return; // 最初は全部そろってから
         const data = {};
         ROOM_VALUE_KEYS.forEach(k => { if (parts[k] !== null && parts[k] !== undefined) data[k] = parts[k]; });
+        if (Object.keys(stateObj).length > 0) data.state = { ...stateObj };
         if (Object.keys(users).length > 0) data.users = { ...users };
         onData(Object.keys(data).length > 0 ? data : null);
     }
@@ -2228,13 +2318,19 @@ function subscribeRoomData(onData) {
     ROOM_VALUE_KEYS.forEach(k => {
         db.ref(`${base}/${k}`).on('value', vsnap => {
             parts[k] = vsnap.val();
+            __tr('部屋：' + k, parts[k]);
             loaded[k] = true;
             schedule();
         });
     });
+    const stateRef = db.ref(`${base}/state`);
+    stateRef.on('child_added', c => { stateObj[c.key] = c.val(); __tr('部屋：state', stateObj[c.key]); schedule(); });
+    stateRef.on('child_changed', c => { stateObj[c.key] = c.val(); __tr('部屋：state', stateObj[c.key]); schedule(); });
+    stateRef.on('child_removed', c => { delete stateObj[c.key]; schedule(); });
+    stateRef.once('value').then(() => { stateLoaded = true; schedule(); });
     const usersRef = db.ref(`${base}/users`);
-    usersRef.on('child_added', c => { users[c.key] = c.val(); schedule(); });
-    usersRef.on('child_changed', c => { users[c.key] = c.val(); schedule(); });
+    usersRef.on('child_added', c => { users[c.key] = c.val(); __tr('参加者（入室）', users[c.key]); schedule(); });
+    usersRef.on('child_changed', c => { users[c.key] = c.val(); __tr('参加者（変化）', users[c.key]); schedule(); });
     usersRef.on('child_removed', c => { delete users[c.key]; schedule(); });
     // 参加者の最初の一覧がそろったことを知るためだけの1回読み（child_addedと同じ場所なので、
     // データ自体は1回しか送られてこない）。
@@ -2454,10 +2550,8 @@ authReady.then(async () => {
     let pendingSegBatches = [];
     // 通信量の実測用：この端末が受け取った線の情報の大きさ（バイト）の合計。
     // ブラウザのコンソールで __traffic() と打つと見られる。
-    window.__trafficSegs = 0;
-    window.__traffic = () => ({ segsBytes: window.__trafficSegs });
     function processSegBatch(batch) {
-        try { window.__trafficSegs += JSON.stringify(batch).length; } catch (e) {}
+        __tr('線（segs）', batch);
         if (!batch || !latestLiveDraw) return;
         if (batch.seq !== latestLiveDraw.seq || batch.round !== latestLiveDraw.round) return;
         const box = document.getElementById('canvasBox');
@@ -3408,15 +3502,13 @@ async function checkAnswer() {
         if (toHira(val) === toHira(state.correctAnswer)) {
             myAnswerConfirmed = true;
             showJudge("正解！", "#ffcc00");
-            db.ref(`casual_rooms/${myRoom}/users/${myUid}`).update({ isCorrect: true });
-            db.ref(`casual_rooms/${myRoom}/users/${myUid}/score`).transaction(s => (s || 0) + 10);
-            // このゲームを通じて「正解した順番」を記録しておく（正解するたびに、その時点の
-            // 通し番号で上書きする）。協力モードの最終結果画面で、点数の高い順ではなく、
-            // 実際に答えた順番どおりに名前をならべるために使う。
-            db.ref(`casual_rooms/${myRoom}/progress/answerCounter`).transaction(c => (c || 0) + 1, (error, committed, snapshot) => {
-                if (!error && committed) {
-                    db.ref(`casual_rooms/${myRoom}/users/${myUid}/answerOrder`).set(snapshot.val());
-                }
+            // 【通信量の注意】正解フラグ・点数・正解した順番を、1回の書きこみにまとめる
+            // （以前は3回に分けて書いており、そのたびに自分の情報が全員に配られていた）。
+            // 「正解した順番」は、サーバーの時刻をそのまま使う（早い人ほど小さい数になる）。
+            db.ref(`casual_rooms/${myRoom}/users/${myUid}`).update({
+                isCorrect: true,
+                score: firebase.database.ServerValue.increment(10),
+                answerOrder: firebase.database.ServerValue.TIMESTAMP
             });
             // correctCountの更新をトランザクションにし、結果が1になったクライアントだけが
             // 描いた人へのボーナスを渡す（同時正解時の二重加算を防ぐ）
@@ -3810,32 +3902,87 @@ function clearCanvas(){ if(confirm('ぜんぶ消す？')){ pushUndoSnapshot(); c
 const FLOOD_FILL_TOLERANCE = 50;
 // 描いている人の本物のキャンバス（ctx）向けの入り口。
 function floodFillAt(rawX, rawY, fillColorHex) {
-    floodFillOn(ctx, canvas.width, canvas.height, rawX, rawY, fillColorHex);
+    return floodFillOn(ctx, canvas.width, canvas.height, rawX, rawY, fillColorHex, null, true);
 }
 // 見ている人がわのキャンバス（vctx・再現用）向けの入り口。seg.x/seg.yは0〜1の
 // わりあいで届くので、viewerCanvasEl自身の実際のピクセル数（CSSの大きさではなく、
 // resizeViewerCanvasでせっていされる実ピクセル数）をかけて場所を求める。
-function viewerFloodFillAt(nx, ny, fillColorHex) {
+// seg に「描いた人の画面でどこが塗られたか」の地図（ma・mf・sc）がついていれば、それに合わせて塗る。
+function viewerFloodFillAt(nx, ny, fillColorHex, seg) {
     const w = viewerCanvasEl.width, h = viewerCanvasEl.height;
     if (!w || !h) return;
-    floodFillOn(vctx, w, h, nx * w, ny * h, fillColorHex);
+    const guide = (seg && typeof seg.ma === 'string') ? seg : null;
+    floodFillOn(vctx, w, h, nx * w, ny * h, fillColorHex, guide, false);
+}
+// 「どこが塗られたか」のあらい地図の大きさ（画面を横128×たて96のマスに分ける。横640pxの画面で1マス5px）
+const FILL_MASK_W = 128, FILL_MASK_H = 96;
+// 0と1のならびを「0が何個、1が何個、0が何個…」という短い文字列にする（通信量を小さくするため）
+function encodeFillRuns(bits) {
+    const out = []; let cur = 0, n = 0;
+    for (let i = 0; i < bits.length; i++) { if (bits[i] === cur) n++; else { out.push(n); cur = bits[i]; n = 1; } }
+    out.push(n);
+    return out.join(',');
+}
+function decodeFillRuns(str, len) {
+    const bits = new Uint8Array(len);
+    if (!str) return bits;
+    const parts = String(str).split(',');
+    let pos = 0, cur = 0;
+    for (let i = 0; i < parts.length && pos < len; i++) {
+        const n = parseInt(parts[i], 10) || 0;
+        if (cur) bits.fill(1, pos, Math.min(len, pos + n));
+        pos += n; cur ^= 1;
+    }
+    return bits;
 }
 // 塗りつぶしの中身そのもの。描いている人・見ている人の両方から、それぞれの
 // キャンバス（ctx／vctx）を指定して同じやり方で呼べるようにしてある。
-function floodFillOn(targetCtx, w, h, rawX, rawY, fillColorHex) {
+//
+// 【描いた人と見ている人で、塗りつぶしの結果を食いちがわせないしくみ】
+// 画面の大きさがちがうと、同じ線でも太さやふちのぼかしが1ピクセル未満の単位で変わるので、
+// 線のすき間がぎりぎりの絵では「片方は閉じていて、もう片方は開いている」ことが起きる。
+// そこで、描いた人の結果を正しいものとして、
+//   ・collect=true（描いた人）：塗られた場所をあらいマス目の地図にして返す
+//       ma … 少しでも塗られたマス　　mf … マスの中がぜんぶ塗られたマス　　sc … 塗りはじめの場所の元の色
+//   ・guide（見ている人）：maのマスの外へは塗りひろげない（＝はみ出さない）。
+//       さらにmfのマスは必ず塗る（＝描いた人が塗れた場所は、自分の画面で線が閉じていても塗る）。
+// こうすると、線ぎわの細かいふちは自分の画面の線にぴったり合ったまま、塗られる範囲は
+// 描いた人と（1マス未満の差で）同じになる。
+function floodFillOn(targetCtx, w, h, rawX, rawY, fillColorHex, guide, collect) {
     const sx = Math.floor(rawX), sy = Math.floor(rawY);
-    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return;
+    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return null;
 
     const imgData = targetCtx.getImageData(0, 0, w, h);
     const data = imgData.data;
     const startP = sy * w + sx;
     const startIdx = startP * 4;
-    const startR = data[startIdx], startG = data[startIdx + 1], startB = data[startIdx + 2], startA = data[startIdx + 3];
+    let startR = data[startIdx], startG = data[startIdx + 1], startB = data[startIdx + 2], startA = data[startIdx + 3];
 
     const fr = parseInt(fillColorHex.slice(1, 3), 16), fg = parseInt(fillColorHex.slice(3, 5), 16), fb = parseInt(fillColorHex.slice(5, 7), 16);
     const T = FLOOD_FILL_TOLERANCE;
-    // すでにほぼ同じ色の場所を塗ろうとしたときは、なにもしない（無駄な処理を省く）
-    if (Math.abs(startR - fr) <= T && Math.abs(startG - fg) <= T && Math.abs(startB - fb) <= T && Math.abs(startA - 255) <= T) return;
+    const MW = FILL_MASK_W, MH = FILL_MASK_H;
+    let allow = null, full = null;
+    if (guide) {
+        // 見ている人：塗りはじめの色は、描いた人の画面での色を使う（自分の画面では、同じ場所が
+        // たまたま線の上になっていることがあるため）。
+        const sc = String(guide.sc || '').split(',').map(v => parseInt(v, 10));
+        if (sc.length === 4 && sc.every(v => v >= 0 && v <= 255)) { startR = sc[0]; startG = sc[1]; startB = sc[2]; startA = sc[3]; }
+        allow = decodeFillRuns(guide.ma, MW * MH);
+        full = decodeFillRuns(guide.mf, MW * MH);
+    } else {
+        // すでにほぼ同じ色の場所を塗ろうとしたときは、なにもしない（無駄な処理を省く）
+        if (Math.abs(startR - fr) <= T && Math.abs(startG - fg) <= T && Math.abs(startB - fb) <= T && Math.abs(startA - 255) <= T) {
+            return collect ? { ma: '', mf: '', sc: [startR, startG, startB, startA].join(',') } : null;
+        }
+    }
+    // ピクセルの位置 → マス目の位置
+    let cxOf = null, cyOf = null;
+    if (guide || collect) {
+        cxOf = new Uint16Array(w); cyOf = new Uint16Array(h);
+        for (let x = 0; x < w; x++) cxOf[x] = Math.min(MW - 1, Math.floor(x * MW / w));
+        for (let y = 0; y < h; y++) cyOf[y] = Math.min(MH - 1, Math.floor(y * MH / h));
+    }
+    const counts = collect ? new Uint32Array(MW * MH) : null;
 
     const visited = new Uint8Array(w * h);
 
@@ -3845,6 +3992,8 @@ function floodFillOn(targetCtx, w, h, rawX, rawY, fillColorHex) {
     // 外側まで塗りが漏れてしまうのを防ぐため、ふちに近い帯の中だけ、「近くに線が
     // あれば、そこもふさがっているものとみなす」処理をあらかじめしておく
     // （実際に色を変えるわけではなく、流れこめないようにvisitedだけ立てておく）。
+    // （見ている人の画面でも同じ処理をする。描いた人の画面でふさがれた場所は、見ている人の画面でも
+    //   同じようにふさがれるので、ふちぎわの塗りのこしまで同じになる。）
     (function closeEdgeGaps() {
         const EDGE_BAND = 8;       // ふちから何pxぶんを対象にするか
         const GAP_RADIUS = 6;      // その中で、近くに線がないか探す範囲
@@ -3875,13 +4024,33 @@ function floodFillOn(targetCtx, w, h, rawX, rawY, fillColorHex) {
 
     const stack = new Int32Array(w * h); // 最大でも全ピクセル数ぶんまでしか積まれない
     let sp = 0;
-    stack[sp++] = startP;
-    visited[startP] = 1;
 
     function isMatch(p) {
         const idx = p * 4;
         return Math.abs(data[idx] - startR) <= T && Math.abs(data[idx + 1] - startG) <= T &&
                Math.abs(data[idx + 2] - startB) <= T && Math.abs(data[idx + 3] - startA) <= T;
+    }
+    // そのピクセルへ塗りひろげてよいか（見ている人は、描いた人が塗ったマスの中だけ）
+    function canEnter(np, x, y) {
+        if (visited[np] || !isMatch(np)) return false;
+        if (allow && !allow[cyOf[y] * MW + cxOf[x]]) return false;
+        return true;
+    }
+
+    if (guide) {
+        if (canEnter(startP, sx, sy)) { visited[startP] = 1; stack[sp++] = startP; }
+        // 描いた人の画面で「マスの中がぜんぶ塗られた」場所は、必ず塗る（マスのまん中から塗りはじめる）
+        for (let cy = 0; cy < MH; cy++) {
+            for (let cx = 0; cx < MW; cx++) {
+                if (!full[cy * MW + cx]) continue;
+                const x = Math.min(w - 1, Math.floor((cx + 0.5) * w / MW)), y = Math.min(h - 1, Math.floor((cy + 0.5) * h / MH));
+                const p = y * w + x;
+                if (canEnter(p, x, y)) { visited[p] = 1; stack[sp++] = p; }
+            }
+        }
+    } else {
+        stack[sp++] = startP;
+        visited[startP] = 1;
     }
 
     while (sp > 0) {
@@ -3889,13 +4058,28 @@ function floodFillOn(targetCtx, w, h, rawX, rawY, fillColorHex) {
         const idx = p * 4;
         data[idx] = fr; data[idx + 1] = fg; data[idx + 2] = fb; data[idx + 3] = 255;
 
-        const px = p % w;
-        if (px + 1 < w) { const np = p + 1; if (!visited[np] && isMatch(np)) { visited[np] = 1; stack[sp++] = np; } }
-        if (px - 1 >= 0) { const np = p - 1; if (!visited[np] && isMatch(np)) { visited[np] = 1; stack[sp++] = np; } }
-        if (p + w < w * h) { const np = p + w; if (!visited[np] && isMatch(np)) { visited[np] = 1; stack[sp++] = np; } }
-        if (p - w >= 0) { const np = p - w; if (!visited[np] && isMatch(np)) { visited[np] = 1; stack[sp++] = np; } }
+        const px = p % w, py = (p - px) / w;
+        if (counts) counts[cyOf[py] * MW + cxOf[px]]++;
+        if (px + 1 < w) { const np = p + 1; if (canEnter(np, px + 1, py)) { visited[np] = 1; stack[sp++] = np; } }
+        if (px - 1 >= 0) { const np = p - 1; if (canEnter(np, px - 1, py)) { visited[np] = 1; stack[sp++] = np; } }
+        if (py + 1 < h) { const np = p + w; if (canEnter(np, px, py + 1)) { visited[np] = 1; stack[sp++] = np; } }
+        if (py - 1 >= 0) { const np = p - w; if (canEnter(np, px, py - 1)) { visited[np] = 1; stack[sp++] = np; } }
     }
     targetCtx.putImageData(imgData, 0, 0);
+
+    if (!collect) return null;
+    // 描いた人：塗られた場所の地図を作って返す
+    const colN = new Uint32Array(MW), rowN = new Uint32Array(MH);
+    for (let x = 0; x < w; x++) colN[cxOf[x]]++;
+    for (let y = 0; y < h; y++) rowN[cyOf[y]]++;
+    const any = new Uint8Array(MW * MH), all = new Uint8Array(MW * MH);
+    for (let cy = 0; cy < MH; cy++) {
+        for (let cx = 0; cx < MW; cx++) {
+            const c = counts[cy * MW + cx];
+            if (c > 0) { any[cy * MW + cx] = 1; if (c === colN[cx] * rowN[cy]) all[cy * MW + cx] = 1; }
+        }
+    }
+    return { ma: encodeFillRuns(any), mf: encodeFillRuns(all), sc: [startR, startG, startB, startA].join(',') };
 }
 </script>
 <script>
