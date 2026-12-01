@@ -43,6 +43,7 @@
   <div id="srch" style="margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="sq" type="search" placeholder="ことばを さがす" style="font-size:16px;padding:6px 10px;border:1px solid #ccc;border-radius:8px;min-width:220px"><label><input type="radio" name="sm" value="head" checked> 検索（あたまが おなじ）</label><label><input type="radio" name="sm" value="any"> あいまい検索（どこかに はいっている）</label><span id="sn" style="color:#7a6a55"></span></div>
   <div id="msg"></div>
   <table><thead><tr><th class="c"><input type="checkbox" id="all" aria-label="ぜんぶ えらぶ"></th><th class="s" data-s="word">ことば<i></i></th><th class="s" data-s="count" style="text-align:right">回数<i></i></th><th class="s" data-s="last">さいご<i></i></th></tr></thead><tbody id="body"></tbody></table>
+  <p id="more" hidden style="margin:12px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="more1"></button><button id="moreAll"></button><span style="font-size:.85em;color:#7a6a55">※「ぜんぶ えらぶ」は、いま ひょうじしている 分だけ えらびます</span></p>
   <p id="total"></p>
 </main>
 <script src="kanadict.js"></script>
@@ -54,6 +55,7 @@ const cfg = { apiKey: "AIzaSyBjnWqAcunbf_TBPraMHZRmI1bPjTnFhQU", authDomain: "ty
 const app = initializeApp(cfg, 'stats'), auth = getAuth(app), db = getDatabase(app);
 const XK = { char: 'キャラクター', game: 'ゲームの名前', gameword: 'ゲームの中の言葉', anime: 'まんが・アニメ', fiction: '架空のもの', person: '人名・グループ名', notword: '言葉ではない', nomake: 'つくれない' };
 let rows = [], filt = 'all', sub = 'all', sortKey = 'count', sortDir = -1;
+const LIM0 = 300; let LIM = LIM0;   // いちどに ひょうじする 数（数万こ あっても おもく ならない ように）
 // 除外の なかの しゅるい
 const ekind = r => r.nm ? 'nm' : r.nw ? 'nw' : r.blocked ? 'blocked' : r.x ? 'x' : r.guess ? 'guess' : 'none';
 let LOCALB = {}; try { LOCALB = JSON.parse(localStorage.getItem('kotoba.unblk') || '{}') || {}; } catch (e) {}
@@ -116,7 +118,7 @@ const known = new Promise(res => {
     f.onload = () => { let n = 0; const t = setInterval(() => { try { if (f.contentWindow.__known) { clearInterval(t); QTYF = f.contentWindow.__isQty || null; JUDGE = f.contentWindow.__judge || null; HEAVYF = f.contentWindow.__isHeavy || null; CURV = f.contentWindow.__IMGV || ''; res(f.contentWindow.__known); } } catch (e) {} if (++n > 100) { clearInterval(t); res(null); } }, 100); };
     document.body.appendChild(f);
   } catch (e) { res(null); }
-  setTimeout(() => res(null), 20000);
+  setTimeout(() => res(null), 180000);   // 回線が おそくても まつ（index.html が 大きいため）
 });
 const pass = r => filt === 'all' ? !r.excl : filt === 'excl' ? (r.excl && !r.reg && (sub === 'all' || (sub === 'heavy' ? isHv(r) : ekind(r) === sub))) : filt === 'x' ? (!!r.x && !r.excl) : r.x ? false : filt === 'junk' ? (r.junk && !r.excl) : filt === 'reg' ? r.reg : filt === 'qty' ? (r.qty && !r.excl) : filt === 'heavy' ? (!r.excl && isHv(r)) : !r.excl && !r.reg && !r.junk && !r.qty && (filt === 'all' || (filt === 'guess' ? !!r.guess && !r.blocked : filt === 'none' ? !r.guess && !r.blocked : r.blocked));
 const fmt = d => d ? d.getFullYear() + '/' + (d.getMonth()+1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0') : '';
@@ -127,9 +129,15 @@ let JSIG = null;
 async function judgeSig() {
   if (JSIG) return JSIG;
   try {
-    const txt = await (await fetch('index.html', { cache: 'no-cache' })).text();
-    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
-    JSIG = Array.from(new Uint8Array(h)).slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+    // index.html（10MB ほど）を もういちど ぜんぶ ダウンロードしない：サーバーの「かわった しるし」（ETag など）だけ きく
+    let tag = '';
+    try { const hd = await fetch('index.html', { method: 'HEAD', cache: 'no-cache' }); if (hd.ok) tag = (hd.headers.get('etag') || '') + '|' + (hd.headers.get('last-modified') || '') + '|' + (hd.headers.get('content-length') || ''); } catch (e) {}
+    if (tag.replace(/\|/g, '')) { JSIG = 'h:' + tag + '|' + CURV; }
+    else {
+      const txt = await (await fetch('index.html', { cache: 'no-cache' })).text();
+      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+      JSIG = Array.from(new Uint8Array(h)).slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
   } catch (e) { JSIG = ''; }
   return JSIG;
 }
@@ -195,12 +203,18 @@ async function refreshGuess() {
 }
 async function load() {
   const msg = document.getElementById('msg'); msg.textContent = '';
+  const say = t => { msg.style.color = '#7a6a55'; msg.textContent = t; };
   try {
+    say('サーバーに つないでいます…');
     if (!auth.currentUser) await signInAnonymously(auth);
+    say('ことばの きろくを よみこんでいます…（回線が おそいと 時間が かかります）');
     const snap = await get(ref(db, 'kotoba_unknown'));
     const v = snap.val() || {};
     rows = Object.keys(v).map(k => ({ key: k, word: v[k].word || k, count: v[k].count || 0, last: v[k].last ? new Date(v[k].last) : null, blocked: !!v[k].blocked && !(v[k].unblk !== undefined ? v[k].unblk : LOCALB[k]), wasBlocked: !!v[k].blocked, ub: !!(v[k].unblk !== undefined ? v[k].unblk : LOCALB[k]), guess: v[k].guess || '', hit: v[k].hit || '', exclv: v[k].excl, junkv: v[k].junk, qtyv: v[k].qty, notqty: !!v[k].notqty, imgfail: !!v[k].imgfail, ver: v[k].v || '', x: v[k].x || '', xdb: v[k].x || '', nwv: v[k].nw, nmv: v[k].nm }));
+    say(rows.length + 'この ことばを よみこみました。アプリの 辞書を よみこんでいます…（回線が おそいと 1〜2分 かかります）');
     const kf = await known;
+    if (!kf) { msg.style.color = ''; msg.textContent = 'アプリの 辞書を よみこめませんでした（回線が おそい ようです）。「最新にする」を もういちど おして ください。'; return; }
+    msg.textContent = ''; msg.style.color = '';
     rows.forEach(r => {
       // まえに ×（ぐちゃぐちゃ・ことばじゃない など）で きろくされても、いまは 辞書に あって ふつうに できる ことばは × を はずす
       if (r.x && kf && JUDGE && kf(r.word)) { try { const j = JUDGE(r.word); if (j && j.t === 'ok') { r.x = ''; r.xdb = ''; } } catch (e) {} }
@@ -240,17 +254,20 @@ function render() {
     const shown = rows.map((r, i) => [r, i]).filter(x => pass(x[0]) && smatch(x[0])).sort(cmp);
     document.getElementById('sn').textContent = sqv ? shown.length + 'こ みつかりました' : '';
     document.querySelectorAll('th.s').forEach(h => { h.querySelector('i').textContent = h.dataset.s === sortKey ? (sortDir > 0 ? '▲' : '▼') : ''; });
-    document.getElementById('body').innerHTML = shown.map(([r, i]) => '<tr data-i="' + i + '"' + (r.blocked ? ' style="background:#fff0f0"' : '') + '><td class="c"><input type="checkbox" class="chk" data-i="' + i + '"></td><td>' + r.word.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + (r.blocked ? ' <small style="color:#a33a3a">【' + (isHv(r) ? '悪質ワード' : '使えないことば') + (r.hit ? '：「' + r.hit.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '」にひっかかった' : '') + '】</small>' : '') + (r.reg ? ' <small style="color:#7a5a12">【' + (r.imgfail ? '絵の よみこみに しっぱい（つうしんが おそい など）' : (r.ver && CURV && r.ver < CURV) ? 'ふるい版のアプリで 入力' : r.ver ? 'いまの版で 入力（しらべてください）' : '登録まえ／ふるい版で 入力') + '】</small>' : '') + (r.x ? ' <small style="color:#6a4fa3">【×：' + (XK[r.x] || r.x) + '】' + (r.xmsg ? ' →「' + r.xmsg.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '」と表示' : '') + '</small>' : '') + (r.nm && isNmIdx(r) && !r.x ? ' <small style="color:#6a4fa3">【×：つくれない】</small>' : '') + (r.nw && isNwIdx(r) ? ' <small style="color:#8a6d3b">【ことばじゃない】</small>' : '') + (r.guess && !r.nw && !r.nm ? ' <small style="color:#2f6f9f">→ 「' + r.guess.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '？」と表示</small>' : '') + '</td><td class="n">' + r.count + '</td><td>' + fmt(r.last) + '</td></tr>').join('');
+    document.getElementById('body').innerHTML = shown.slice(0, LIM).map(([r, i]) => '<tr data-i="' + i + '"' + (r.blocked ? ' style="background:#fff0f0"' : '') + '><td class="c"><input type="checkbox" class="chk" data-i="' + i + '"></td><td>' + r.word.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + (r.blocked ? ' <small style="color:#a33a3a">【' + (isHv(r) ? '悪質ワード' : '使えないことば') + (r.hit ? '：「' + r.hit.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '」にひっかかった' : '') + '】</small>' : '') + (r.reg ? ' <small style="color:#7a5a12">【' + (r.imgfail ? '絵の よみこみに しっぱい（つうしんが おそい など）' : (r.ver && CURV && r.ver < CURV) ? 'ふるい版のアプリで 入力' : r.ver ? 'いまの版で 入力（しらべてください）' : '登録まえ／ふるい版で 入力') + '】</small>' : '') + (r.x ? ' <small style="color:#6a4fa3">【×：' + (XK[r.x] || r.x) + '】' + (r.xmsg ? ' →「' + r.xmsg.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '」と表示' : '') + '</small>' : '') + (r.nm && isNmIdx(r) && !r.x ? ' <small style="color:#6a4fa3">【×：つくれない】</small>' : '') + (r.nw && isNwIdx(r) ? ' <small style="color:#8a6d3b">【ことばじゃない】</small>' : '') + (r.guess && !r.nw && !r.nm ? ' <small style="color:#2f6f9f">→ 「' + r.guess.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '？」と表示</small>' : '') + '</td><td class="n">' + r.count + '</td><td>' + fmt(r.last) + '</td></tr>').join('');
     document.getElementById('all').checked = false; updSel();
     document.getElementById('restoreBtn').hidden = filt !== 'excl' && filt !== 'junk' && filt !== 'blocked' && filt !== 'heavy' && filt !== 'qty'; document.getElementById('exclBtn').hidden = filt === 'excl'; document.getElementById('nwBtn').hidden = filt === 'excl' && sub === 'nw'; document.getElementById('nmBtn').hidden = filt === 'excl' && sub === 'nm';
     document.getElementById('del').hidden = filt === 'excl'; document.getElementById('csv').disabled = false; document.getElementById('exclAdd').hidden = filt !== 'excl';
     const hid = rows.filter(r => r.reg && !r.excl).length;
     const sr = shown.map(x => x[0]);
+    { const mo = document.getElementById('more'), rest = shown.length - Math.min(shown.length, LIM); mo.hidden = rest <= 0; if (rest > 0) { document.getElementById('more1').textContent = 'つづきを ' + Math.min(rest, 1000) + 'こ ひょうじ'; document.getElementById('moreAll').textContent = 'ぜんぶ ひょうじ（あと ' + rest + 'こ）'; } }
     document.getElementById('total').textContent = sr.length + 'しゅるい／ごうけい ' + sr.reduce((s, r) => s + r.count, 0) + '回' + '';
 }
 document.querySelector('thead').addEventListener('click', e => { const h = e.target.closest('th.s'); if (!h) return; const k = h.dataset.s; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'word' ? 1 : -1; } render(); });
-document.getElementById('flt').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; filt = b.dataset.f; if (filt !== 'excl') sub = 'all'; render(); });
-document.getElementById('sub').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; sub = b.dataset.s; render(); });
+document.getElementById('flt').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; filt = b.dataset.f; if (filt !== 'excl') sub = 'all'; LIM = LIM0; render(); });
+document.getElementById('sub').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; sub = b.dataset.s; LIM = LIM0; render(); });
+document.getElementById('more1').onclick = () => { LIM += 1000; render(); };
+document.getElementById('moreAll').onclick = () => { LIM = Infinity; render(); };
 const chks = () => Array.from(document.querySelectorAll('.chk'));
 function updSel() {
   const n = chks().filter(c => c.checked).length;
