@@ -2134,7 +2134,7 @@ return {recog:recog};
     window.__judge = function (w) {
         w = String(w || '');
         try {
-            if (!FICTION[w] && isBad(w)) return { t: 'bad', heavy: isHeavy(w) };
+            if (!FICTION[w] && (isBad(w) || (typeof isOtaInsult === 'function' && isOtaInsult(w)))) return { t: 'bad', heavy: isHeavy(w) || (typeof isOtaInsult === 'function' && isOtaInsult(w)) };
             if (schoolW(w)) return schoolAsk(w) ? { t: 'q', school: true } : (ASK2[w] ? { t: 'ask2', g: ASK2[w] } : { t: 'q' });
             var fiction = FICTION[w] || null, notWord = !!fiction || isNotWord(w), numOver = !notWord && isNumOver(w), qtyX = !notWord && !numOver && isQty(w);
             if (qtyX) return { t: 'x', msg: 'その ことばは つくれないよ', qty: true };
@@ -2680,12 +2680,30 @@ return {recog:recog};
     var LOCK_KEY = 'kk.lockUntil', STRIKE_KEY = 'kk.strikes', LOCKN_KEY = 'kk.lockCount', LOCK_MS = 3 * 60 * 1000, LOCK_MS2 = 5 * 60 * 1000,   // はじめての ペナルティは 3ぷん、2かいめ からは 5ふん
         strikes = 0, lockTimer = 0;
     function lsGet(k) { var v = null; try { v = localStorage.getItem(k); } catch (e) {} if (v == null) { try { var m = document.cookie.match(new RegExp('(?:^|; )' + k.replace('.', '\\.') + '=([^;]*)')); if (m) v = m[1]; } catch (e) {} } return v; }
-    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} try { document.cookie = k + '=' + v + '; max-age=' + (k === LOCKN_KEY || k === 'kk.hardCount' || k === 'kk.hardNeed' || k === 'kk.heavyN' || k === 'kk.badN' || k === 'kk.hvNeed' || k === 'kk.lockHard' || k === 'kk.lockTotal' || k === LOCK_KEY ? 31536000 : 172800) + '; path=/; SameSite=Lax'; } catch (e) {} }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} try { document.cookie = k + '=' + v + '; max-age=' + (k === LOCKN_KEY || k === 'kk.hardCount' || k === 'kk.hardNeed' || k === 'kk.heavyN' || k === 'kk.hvTyped' || k === 'kk.badN' || k === 'kk.hvNeed' || k === 'kk.lockHard' || k === 'kk.lockTotal' || k === LOCK_KEY ? 31536000 : 172800) + '; path=/; SameSite=Lax'; } catch (e) {} }
     // うった 禁止ワードの「しゅるい」を おぼえる（ねんど＝4月はじまり ごとに リセット）
     function schoolYear() { var d = new Date(); return d.getFullYear() - (d.getMonth() < 3 ? 1 : 0); }
     function badKinds() { try { var o = JSON.parse(localStorage.getItem('kk.badKinds') || 'null'); if (o && o.y === schoolYear() && o.w && o.w.length !== undefined) return o.w; } catch (e) {} return []; }
     function badKindAdd(w) { try { var a = badKinds(); if (a.indexOf(w) < 0 && a.length < 500) { a.push(w); localStorage.setItem('kk.badKinds', JSON.stringify({ y: schoolYear(), w: a })); } } catch (e) {} }
     function badEscalated() { try { var a = badKinds(), n = 0, h = 0; for (var i = 0; i < a.length; i++) { if (isBad(a[i])) { n++; if (isHeavy(a[i])) h++; } } return n >= 30 || h >= 10; } catch (e) { return false; } }
+    // おおた先生への わるぐち（おおたしね・おおたのおしり・おおたうざい など）
+    var OTA_INS = 'しね,しんで,しんじゃえ,しねよ,ころす,ころせ,ころしたい,うざい,うざ,うぜー,うぜえ,うざっ,きもい,きもっ,きもちわるい,きしょい,ばか,ばーか,ばかやろう,あほ,あほう,くそ,くそじじい,うんこ,うんち,うんちょ,おしっこ,おしり,しり,おけつ,けつ,おなら,はげ,はげあたま,でぶ,ぶす,ぶさいく,ぶさいこ,きらい,だいきらい,へんたい,くさい,ごみ,かす,ごみかす,きえろ,だまれ,ちび,のろま,まぬけ,ばばあ,ばばぁ,じじい,じじぃ,ぶた,さる,ごりら,ぼけ,かば,いらない,やめろ,でていけ,しにがみ'.split(',');
+    function isOtaInsult(w) {
+        if (!w || w.indexOf('おおた') !== 0) return false;
+        var r = w.slice(3);
+        var pre = ['せんせい', 'せんせ', 'さん', 'くん', 'ちゃん'];
+        for (var i = 0; i < pre.length; i++) if (r.indexOf(pre[i]) === 0) { r = r.slice(pre[i].length); break; }
+        var pt = ['って', 'の', 'は', 'が', 'わ', 'を', 'も'];
+        for (var j = 0; j < pt.length; j++) if (r.indexOf(pt[j]) === 0 && r.length > pt[j].length) { r = r.slice(pt[j].length); break; }
+        if (!r) return false;
+        r = r.replace(/[ーっ！!〜～]+$/, '');
+        for (var k = 0; k < OTA_INS.length; k++) { var s = OTA_INS[k]; if (r === s || (r.indexOf(s) === 0 && r.length - s.length <= 3)) return true; }
+        try { if (isBad(r)) return true; } catch (e) {}
+        return false;
+    }
+    // これまでに 悪質ワードを 3かい いじょう うった 端末か（うった かいすう と、おぼえている 悪質ワードの しゅるいの おおい ほう）
+    function hadHeavy() { try { var n = parseInt(lsGet('kk.hvTyped'), 10) || 0, a = badKinds(), h = 0; for (var i = 0; i < a.length; i++) if (isBad(a[i]) && isHeavy(a[i])) h++; return Math.max(n, h) >= 3; } catch (e) {} return false; }
+    window.__otaInsult = isOtaInsult;
     window.__badKinds = function () { var a = badKinds(), n = 0, h = 0; for (var i = 0; i < a.length; i++) { if (isBad(a[i])) { n++; if (isHeavy(a[i])) h++; } } return { n: n, h: h, esc: n >= 30 || h >= 10 }; };
     // ロックされるたびに ながくする：1かいめ 3ぷん → 5ふん → 10ぷん → 15ふん → 5かいめ からは 30ぷん
     var LOCK_STEPS = [3, 5, 10, 15, 30];
@@ -2785,7 +2803,8 @@ return {recog:recog};
         lastTyped = chars.join('');
         var w0 = toHira(lastTyped);
         rtKey = retypeFor; retypeFor = null; retypeH = false;
-        if (!FICTION[w0] && isBad(w0)) {   // ゲームの ことば など（FICTION）は ×と わけを だす
+        var otaIns = !FICTION[w0] && isOtaInsult(w0);
+        if (!FICTION[w0] && (isBad(w0) || otaIns)) {   // ゲームの ことば など（FICTION）は ×と わけを だす
             try { if (window.__logUnknown) window.__logUnknown(w0, true, null, badHit(w0)); } catch (e) {}
             chars = []; cur = -1;       // 入れたことばは けす
             render(false);
@@ -2794,8 +2813,18 @@ return {recog:recog};
             // ふつうの 禁止ワードの かぞえかたでは 2こぶんに かぞえる
             // 禁止ワードを るいけい 30しゅるい、または 悪質ワードを るいけい 10しゅるい うった あとは、その後の 禁止ワードも ぜんぶ 悪質と おなじ あつかい。
             // しゅるいは 4月1日に リセット。あとで 禁止では なくなった ことばは かぞえない（そのぶん もとに もどる）
-            var esc = badEscalated(); badKindAdd(w0);
-            var heavy = isHeavy(w0) || esc, hvUp = heavy;
+            var esc = badEscalated(), wasHeavy = hadHeavy(); badKindAdd(w0);
+            var heavy = isHeavy(w0) || esc || otaIns, hvUp = heavy;
+            if (heavy) lsSet('kk.hvTyped', String((parseInt(lsGet('kk.hvTyped'), 10) || 0) + 1));
+            // 悪質ワードを 3かい いじょう うった ことが ある 子が、おおた先生の わるぐちを うったら、その しゅんかんに 1かげつ（30にち）ロック
+            if (otaIns && wasHeavy) {
+                var mon = 30 * 24 * 60 * 60 * 1000;
+                lsSet('kk.heavyN', String((parseInt(lsGet('kk.heavyN'), 10) || 0) + 1));
+                lsSet(LOCKN_KEY, String((parseInt(lsGet(LOCKN_KEY), 10) || 0) + 1));
+                lsSet(LOCK_KEY, String(Date.now() + mon)); lsSet('kk.lockHard', '1'); lsSet('kk.lockTotal', String(mon));
+                strikes = 0; lsSet(STRIKE_KEY, '0'); lsSet('kk.badTimes', '');
+                hideBlocked(); showLock(); return;
+            }
             if (!heavy) {   // ふつうの 使えない ことばも、るいけい 10かいで 悪質カウント 1つぶんに なる
                 var bdn = (parseInt(lsGet('kk.badN'), 10) || 0) + 1; lsSet('kk.badN', String(bdn));
                 if (bdn % 10 === 0) hvUp = true;
