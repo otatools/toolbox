@@ -2672,6 +2672,12 @@ return {recog:recog};
         strikes = 0, lockTimer = 0;
     function lsGet(k) { var v = null; try { v = localStorage.getItem(k); } catch (e) {} if (v == null) { try { var m = document.cookie.match(new RegExp('(?:^|; )' + k.replace('.', '\\.') + '=([^;]*)')); if (m) v = m[1]; } catch (e) {} } return v; }
     function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} try { document.cookie = k + '=' + v + '; max-age=' + (k === LOCKN_KEY || k === 'kk.hardCount' || k === 'kk.hardNeed' || k === 'kk.heavyN' || k === 'kk.badN' || k === 'kk.hvNeed' || k === 'kk.lockHard' || k === 'kk.lockTotal' || k === LOCK_KEY ? 31536000 : 172800) + '; path=/; SameSite=Lax'; } catch (e) {} }
+    // うった 禁止ワードの「しゅるい」を おぼえる（ねんど＝4月はじまり ごとに リセット）
+    function schoolYear() { var d = new Date(); return d.getFullYear() - (d.getMonth() < 3 ? 1 : 0); }
+    function badKinds() { try { var o = JSON.parse(localStorage.getItem('kk.badKinds') || 'null'); if (o && o.y === schoolYear() && o.w && o.w.length !== undefined) return o.w; } catch (e) {} return []; }
+    function badKindAdd(w) { try { var a = badKinds(); if (a.indexOf(w) < 0 && a.length < 500) { a.push(w); localStorage.setItem('kk.badKinds', JSON.stringify({ y: schoolYear(), w: a })); } } catch (e) {} }
+    function badEscalated() { try { var a = badKinds(), n = 0, h = 0; for (var i = 0; i < a.length; i++) { if (isBad(a[i])) { n++; if (isHeavy(a[i])) h++; } } return n >= 30 || h >= 10; } catch (e) { return false; } }
+    window.__badKinds = function () { var a = badKinds(), n = 0, h = 0; for (var i = 0; i < a.length; i++) { if (isBad(a[i])) { n++; if (isHeavy(a[i])) h++; } } return { n: n, h: h, esc: n >= 30 || h >= 10 }; };
     // ロックされるたびに ながくする：1かいめ 3ぷん → 5ふん → 10ぷん → 15ふん → 5かいめ からは 30ぷん
     var LOCK_STEPS = [3, 5, 10, 15, 30];
     // 悪質ワードの レベル：るいけいで 3かい うつごとに 1つ あがる（はじめは 1）。ロックの ながさは ふつうの ぷんすう × レベル
@@ -2777,7 +2783,10 @@ return {recog:recog};
             // 悪質ワード：るいけいで 3かい つかうごとに レベルが 1つ あがる（ふつうの ロックの ぷんすう × レベル）。
             // それとは べつに、3かい ごとに ロック（3かいめ 1じかん、6かいめ 2じかん、9かいめ 3じかん、12かいめ 1にち、15かいめ 2にち…）
             // ふつうの 禁止ワードの かぞえかたでは 2こぶんに かぞえる
-            var heavy = isHeavy(w0), hvUp = heavy;
+            // 禁止ワードを るいけい 30しゅるい、または 悪質ワードを るいけい 10しゅるい うった あとは、その後の 禁止ワードも ぜんぶ 悪質と おなじ あつかい。
+            // しゅるいは 4月1日に リセット。あとで 禁止では なくなった ことばは かぞえない（そのぶん もとに もどる）
+            var esc = badEscalated(); badKindAdd(w0);
+            var heavy = isHeavy(w0) || esc, hvUp = heavy;
             if (!heavy) {   // ふつうの 使えない ことばも、るいけい 10かいで 悪質カウント 1つぶんに なる
                 var bdn = (parseInt(lsGet('kk.badN'), 10) || 0) + 1; lsSet('kk.badN', String(bdn));
                 if (bdn % 10 === 0) hvUp = true;
