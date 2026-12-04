@@ -149,6 +149,12 @@ body {
 .flips { display: flex; gap: .5em; justify-content: center; flex-wrap: wrap; margin: .2em 0 .5em; }
 .flips .wbtn { font-size: .8em; }
 .flips .wbtn.on { background: linear-gradient(180deg, #e98d7c 0%, #d2604d 100%); color: #fff; }
+.flips { flex-direction: column; align-items: center; }
+.flips .gl { font-size: .8em; margin-top: .2em; }
+.gains { display: flex; gap: .35em; }
+.gains .wbtn { font-size: .75em; padding: .45em .6em; }
+.gains .wbtn { position: relative; }
+.gains .wbtn::after { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
 .res { display: grid; grid-template-columns: auto auto; justify-content: center; column-gap: 1em; row-gap: .25em; margin: .5em 0 .9em; font-size: 1.05em; text-align: left; }
 .res b { font-weight: 900; font-size: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
 #newRec { color: #c8402f; font-weight: 900; height: 1.4em; margin: 0; }
@@ -227,6 +233,8 @@ body {
       <span><span class="t1">かたむけて あそぶ</span><span class="t2">タブレットや スマホを かたむけると、<br>ひくい ほうへ 玉が ころがるよ。</span></span>
     </button>
     <div class="flips" id="flips" hidden>
+      <span class="gl">ころがりやすさ</span>
+      <span class="gains"><button class="wbtn light" data-g="1">ふつう</button><button class="wbtn light" data-g="1.6">よく ころがる</button><button class="wbtn light" data-g="2.4">とても よく ころがる</button></span>
       <button class="wbtn light" id="btnCal">おもった ほうに ころがらない ときは ここ</button>
     </div>
     </div><div class="optcol">
@@ -308,9 +316,9 @@ const STAGES = [
     { n: 10, holes: 16, seed: 18 }
 ];
 /*STAGES-END*/
-const BR = 0.27;   // 玉の半径（マス＝1）
-const HR = 0.33;   // あなの半径
-const WT = 0.07;   // かべの厚みの半分
+const BR = 0.32;   // 玉の半径（マス＝1）
+const HR = 0.36;   // あなの半径（玉より ひとまわり 大きいだけ）
+const WT = 0.085;  // かべの厚みの半分
 
 function rng(a) {
     return function () {
@@ -527,14 +535,14 @@ function drawBoard(ctx, S, st) {
     const px = v => f + v * c;
     // スタート
     ctx.strokeStyle = 'rgba(40,118,104,.72)'; ctx.lineWidth = c * 0.05;
-    ctx.beginPath(); ctx.arc(px(st.start.x + 0.5), px(st.start.y + 0.5), c * 0.36, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(px(st.start.x + 0.5), px(st.start.y + 0.5), c * 0.375, 0, 6.2832); ctx.stroke();
     // おとしあな
     st.holes.forEach(h => drawHole(ctx, px(h.x + 0.5), px(h.y + 0.5), HR * c));
     // ゴール
     const gx = px(st.goal.x + 0.5), gy = px(st.goal.y + 0.5);
-    ctx.fillStyle = 'rgba(196,56,40,.9)'; ctx.beginPath(); ctx.arc(gx, gy, c * 0.43, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = 'rgba(196,56,40,.9)'; ctx.beginPath(); ctx.arc(gx, gy, c * 0.435, 0, 6.2832); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = c * 0.018;
-    ctx.beginPath(); ctx.arc(gx, gy, c * 0.4, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(gx, gy, c * 0.412, 0, 6.2832); ctx.stroke();
     drawHole(ctx, gx, gy, HR * c);
     // わくの かげ（上と左）と、てりかえし（下と右）
     g = ctx.createLinearGradient(0, f, 0, f + u * 3.4);
@@ -681,12 +689,14 @@ function drawBall(ctx, x, y, r, dim) {
 }
 
 /* ============ 保存 ============ */
+const GAINS = [1, 1.6, 2.4];
 const SAVE_KEY = 'ota_korokoro_meiro_v1';
-let opts = { mode: '', snd: true, map: null, best: {} };
+let opts = { mode: '', snd: true, map: null, gain: 1.6, best: {} };
 try {
     const o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {};
     if (o.mode === 'tilt' || o.mode === 'finger') opts.mode = o.mode;
     if (o.snd === false) opts.snd = false;
+    if (GAINS.indexOf(o.gain) >= 0) opts.gain = o.gain;
     if (o.map && Array.isArray(o.map.m) && o.map.m.length === 4 && o.map.m.every(v => typeof v === 'number' && isFinite(v))) opts.map = { m: o.map.m, ang: Number(o.map.ang) || 0 };
     if (o.best && typeof o.best === 'object') opts.best = o.best;
 } catch (e) {}
@@ -721,7 +731,26 @@ function tone(freq, dur, vol, type, slideTo, delay) {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
 }
-function sndKnock(v) { const a = Math.min(0.55, 0.06 + v * 1.1); tone(190, 0.07, a, 'triangle', 95); tone(620, 0.03, a * 0.35, 'sine'); }
+let clickBuf = null;
+function sndKnock(v) {
+    // 鉄球が 木に 当たる 音：かたい「カツッ」＋ 木の ひびき
+    if (!actx || !opts.snd || actx.state !== 'running') return;
+    const a = Math.min(0.6, 0.08 + v * 1.4), t = actx.currentTime;
+    try {
+        if (!clickBuf) {
+            const n = Math.floor(actx.sampleRate * 0.04);
+            clickBuf = actx.createBuffer(1, n, actx.sampleRate);
+            const d = clickBuf.getChannelData(0);
+            for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.12));
+        }
+        const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain();
+        src.buffer = clickBuf; bp.type = 'bandpass'; bp.frequency.value = 2900; bp.Q.value = 2.2;
+        g.gain.value = a * 1.6;
+        src.connect(bp); bp.connect(g); g.connect(actx.destination); src.start(t);
+    } catch (e) {}
+    tone(560, 0.06, a * 0.5, 'triangle', 420);
+    tone(1850, 0.025, a * 0.18, 'sine');
+}
 function sndFall() { tone(360, 0.32, 0.3, 'sine', 70); tone(110, 0.12, 0.3, 'triangle', 60, 0.3); }
 function sndClear() { [523, 659, 784, 1047].forEach((f, i) => { tone(f, 0.5, 0.28, 'sine', 0, i * 0.12); tone(f * 4, 0.08, 0.06, 'sine', 0, i * 0.12); }); }
 function sndTick() { tone(700, 0.05, 0.14, 'triangle', 420); }
@@ -800,7 +829,8 @@ function sensorTilt() {
         const v = rotByAngle(mp.m[0] * r[0] + mp.m[1] * r[1], mp.m[2] * r[0] + mp.m[3] * r[1], ((ang - mp.ang) % 360 + 360) % 360);
         x = v[0]; y = v[1];
     } else { const v = rotByAngle(r[0], r[1], ang); x = v[0]; y = v[1]; }
-    const m = Math.hypot(x, y);                 // 本物の かたむき（sin）を そのまま 使う。30度まで
+    x *= opts.gain; y *= opts.gain;           // 「ころがりやすさ」で ききを 強める
+    const m = Math.hypot(x, y);                 // 30度まで
     if (m > 0.5) { x *= 0.5 / m; y *= 0.5 / m; }
     return { x, y };
 }
@@ -893,37 +923,46 @@ function targetTilt() {
 }
 
 /* ---- 転がりの物理（本物の 大きさ・重力で 計算する） ---- */
-const BOARD_M = 0.30;     // いたの 内がわの 1辺（m）
+const CELL_M = 0.025;     // 1マスの 本物の 大きさ（m）。玉は 直径 1.6cm
 const GRAV = 9.81;        // 重力（m/s²）
 const K_ROLL = 5 / 7;     // 中まで つまった玉が すべらずに 転がるときの 加速の わりあい
 const MU = 0.28;          // 鉄と木の まさつ（すべっているとき）
-const CRR = 0.012;        // 転がりの 抵抗（木の板の上の 鉄の玉）
-const REST = 0.48;        // 木のかべでの はね返り
-const MU_WALL = 0.18;     // かべに こすれるときの まさつ
+const CRR = 0.003;        // 転がりの 抵抗（ニスをぬった 木の板の上の 鉄の玉）
+const REST = 0.4;         // 木のかべでの はね返り（重い 鉄球は あまり はねない）
+const MU_HIT = 0.1;       // かべに ぶつかった しゅんかんの まさつ
+const WALL_DRAG = 0.02;   // かべに そって 転がるときの ていこう（玉は かべに そって 回るので 小さい）
 const FINGER_MAX = Math.sin(8 * Math.PI / 180);   // ゆび・マウスで かたむけられる 最大（8度）
 const H_STEP = 1 / 480;
-function hitWall(nx, ny, ax, ay, dt, vth) {
-    const vn = G.vx * nx + G.vy * ny, tx = -ny, ty = nx;
+function hitWall(nx, ny, ax, ay, dt) {
+    const vn = G.vx * nx + G.vy * ny, tx = -ny, ty = nx, mm = CELL_M;
     if (vn < 0) {
-        const imp = -vn, e = imp > vth ? REST : 0;
-        G.impact = Math.max(G.impact, imp);
+        const imp = -vn, mps = imp * mm;
         let vt = G.vx * tx + G.vy * ty;
-        const jt = Math.min(Math.abs(vt), MU_WALL * (1 + e) * imp);
-        vt -= (vt > 0 ? 1 : -1) * jt;
-        const v2 = e * imp;
-        G.vx = v2 * nx + vt * tx; G.vy = v2 * ny + vt * ty;   // 回転（wx, wy）は そのまま のこる → 床との すべりで ブレーキが かかる
+        if (mps < 0.005) {
+            // かべに ふれている だけ：かべに むかう 速さだけ なくす（ひっかからない）
+            G.vx = vt * tx; G.vy = vt * ty;
+        } else {
+            const e = REST * smooth(0.005, 0.05, mps);       // ゆっくり 当たるほど はねない
+            G.impact = Math.max(G.impact, imp);
+            const jt = Math.min(Math.abs(vt), MU_HIT * (1 + e) * imp);
+            vt -= (vt > 0 ? 1 : -1) * jt;
+            G.vx = e * imp * nx + vt * tx; G.vy = e * imp * ny + vt * ty;
+            // かべに むかう 回転は かべで 止められる（のこると 玉が かべに おしもどされて ひっつく）
+            const wt = G.wx * tx + G.wy * ty, wn = 0;
+            G.wx = wn * nx + wt * tx; G.wy = wn * ny + wt * ty;
+        }
     }
-    // かたむきで かべに おしつけられて いるあいだは、こすれて おそくなる
+    // かべに おしつけられて いるあいだの 小さな ていこう
     const press = -(ax * nx + ay * ny) * K_ROLL;
-    if (press > 0) {
-        const dec = MU_WALL * press * dt;
+    if (press > 0 && dt > 0) {
+        const dec = WALL_DRAG * press * dt;
         let vt = G.vx * tx + G.vy * ty;
         const nv = Math.abs(vt) <= dec ? 0 : vt - (vt > 0 ? dec : -dec), dv = nv - vt;
         G.vx += dv * tx; G.vy += dv * ty; G.wx += dv * tx; G.wy += dv * ty;
     }
 }
 function physStep(dt) {
-    const st = G.st, n = st.n, gc = GRAV * n / BOARD_M;    // 重力を「マス/s²」に なおす
+    const st = G.st, n = st.n, gc = GRAV / CELL_M;    // 重力を「マス/s²」に なおす
     let ax = gc * tilt.x, ay = gc * tilt.y;                // tilt は かたむきの sin
     // あなの ふち：玉の中心が ふちを こえると、あなの ほうへ かたむいて 落ちはじめる。いきおいが あれば ふちを なめて 出てくる
     let sink = 0;
@@ -962,12 +1001,11 @@ function physStep(dt) {
         G.wx = G.vx; G.wy = G.vy;
         G.x += G.vx * rem; G.y += G.vy * rem;
     }
-    const vth = 0.03 * n / BOARD_M;
     // わく
-    if (G.x < BR) { G.x = BR; hitWall(1, 0, ax, ay, dt, vth); }
-    if (G.x > n - BR) { G.x = n - BR; hitWall(-1, 0, ax, ay, dt, vth); }
-    if (G.y < BR) { G.y = BR; hitWall(0, 1, ax, ay, dt, vth); }
-    if (G.y > n - BR) { G.y = n - BR; hitWall(0, -1, ax, ay, dt, vth); }
+    if (G.x < BR) { G.x = BR; hitWall(1, 0, ax, ay, dt); }
+    if (G.x > n - BR) { G.x = n - BR; hitWall(-1, 0, ax, ay, dt); }
+    if (G.y < BR) { G.y = BR; hitWall(0, 1, ax, ay, dt); }
+    if (G.y > n - BR) { G.y = n - BR; hitWall(0, -1, ax, ay, dt); }
     // かべ
     const rs = st.rects;
     for (let pass = 0; pass < 2; pass++) {
@@ -985,7 +1023,7 @@ function physStep(dt) {
                 else if (m === t) { nx = 0; ny = -1; pen = t + BR; } else { nx = 0; ny = 1; pen = b + BR; }
             }
             G.x += nx * pen; G.y += ny * pen;
-            hitWall(nx, ny, ax, ay, pass === 0 ? dt : 0, vth);
+            hitWall(nx, ny, ax, ay, pass === 0 ? dt : 0);
         }
     }
 }
@@ -1010,7 +1048,7 @@ function update(dt) {
         G.impact = 0;
         while (acc >= H_STEP && G.state === 'play') { physStep(H_STEP); acc -= H_STEP; }
         if (G.state === 'play') {
-            const mm = BOARD_M / G.st.n, mps = Math.hypot(G.vx, G.vy) * mm;      // m/s
+            const mm = CELL_M, mps = Math.hypot(G.vx, G.vy) * mm;      // m/s
             if (G.impact * mm > 0.035) sndKnock(G.impact * mm);
             G.rot += mps / (6.2832 * BR * mm) * dt;                              // 玉の 回転数
             setRoll(mps, G.rot);
@@ -1131,6 +1169,7 @@ function refreshModeUI() {
     $('optTilt').classList.toggle('sel', opts.mode === 'tilt');
     $('optFinger').classList.toggle('sel', opts.mode === 'finger');
     $('flips').hidden = !(opts.mode === 'tilt' && sens.on);
+    document.querySelectorAll('.gains .wbtn').forEach(bt => bt.classList.toggle('on', Number(bt.dataset.g) === opts.gain));
     $('btnLevel').hidden = !(opts.mode === 'tilt' && sens.on);
     $('modeClose').hidden = !opts.mode;
     const s = opts.snd ? 'おと あり' : 'おと なし';
@@ -1153,6 +1192,7 @@ $('optFinger').onclick = () => { sndTick(); opts.mode = 'finger'; save(); finish
 $('modeClose').onclick = () => { sndTick(); finishMode(); };
 $('btnCal').onclick = () => { sndTick(); closeDlg('dlgMode'); modeCbHold = modeCb; modeCb = null; calStart(); };
 let modeCbHold = null;
+document.querySelectorAll('.gains .wbtn').forEach(bt => { bt.onclick = () => { sndTick(); opts.gain = Number(bt.dataset.g); save(); refreshModeUI(); }; });
 function calDone() { calStop(); refreshModeUI(); layout(); const c = modeCbHold; modeCbHold = null; if (c) c(); }
 $('calOk').onclick = () => {
     sndTick();
