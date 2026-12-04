@@ -355,6 +355,24 @@ button { font-family: inherit; color: inherit; -webkit-appearance: none; appeara
 .seg button.on { border-color: var(--green); background: var(--green); color: var(--bg); }
 #segGrade button { min-width: 0; width: 38px; }
 .box .set-note { font-size: 14px; color: var(--dim); margin: 0 0 14px; min-height: 42px; text-align: center; }
+/* はじめての ときの えらぶ 画面 */
+.box.firstbox { width: 520px; max-width: 94%; padding: 22px 20px 18px; }
+.is-portrait .box.firstbox { width: 372px; }
+.first-q { font-size: 20px; color: #d9fff0; margin: 0 0 14px; }
+.first-pick { display: flex; gap: 12px; margin-bottom: 14px; }
+.first-pick button { flex: 1 1 0; min-width: 0; padding: 14px 6px; border: 2px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--cyan); font: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.first-pick button b { display: block; font-size: 30px; line-height: 1.2; }
+.first-pick button span { display: block; font-size: 13px; color: var(--dim); margin-top: 4px; }
+.first-pick button.on { border-color: var(--green); background: rgba(57,255,176,.12); color: var(--green); }
+#firstGrade { margin-bottom: 12px; }
+#firstGrade[hidden] { display: none; }
+#firstGrade .seg { justify-content: center; }
+#firstGrade .seg button { min-width: 0; width: 52px; height: 48px; font-size: 20px; }
+.is-portrait #firstGrade .seg button { width: 46px; }
+.first-sample { margin: 10px 0 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; color: #d9fff0; font-size: 15px; min-height: 22px; }
+.first-later { font-size: 14px; color: var(--yellow); margin: 0 0 14px; }
+#btnFirstOk:disabled { opacity: .35; cursor: default; }
+.is-portrait .first-pick button span { font-size: 11px; }
 
 /* 先生用ツール */
 #tool { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background: #f4f7f9; color: #222; z-index: 99; padding: 20px;
@@ -396,7 +414,7 @@ button { font-family: inherit; color: inherit; -webkit-appearance: none; appeara
         </div>
         </div>
         <button class="btn big tfade" id="btnStart" type="button">スタート</button>
-        <div class="title-foot tfade">パスワードを さがせ！ ｜ ver.1.27 ｜ ota tools</div>
+        <div class="title-foot tfade">パスワードを さがせ！ ｜ ver.1.28 ｜ ota tools</div>
     </section>
 
     <!-- いちらん（パソコンの中） -->
@@ -480,6 +498,25 @@ button { font-family: inherit; color: inherit; -webkit-appearance: none; appeara
             <div class="set-row" id="rowGrade"><span class="set-lb" data-t="{学年|がくねん}"></span><div class="seg" id="segGrade"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button><button type="button" data-v="6">6</button></div></div>
             <p class="set-note" id="setNote"></p>
             <div class="row"><button class="btn" id="btnSetClose" type="button" data-t="{閉|と}じる"></button></div>
+        </div>
+    </div>
+
+    <!-- はじめて あそぶ ときに 出す：ひらがな・漢字と 学年を えらぶ -->
+    <div class="ov" id="ovFirst" hidden>
+        <div class="box firstbox">
+            <p class="set-ttl">ようこそ！</p>
+            <p class="first-q">もじは どちらで よみたい？</p>
+            <div class="first-pick" id="firstPick">
+                <button type="button" data-v="0"><b>ひらがな</b><span>ぜんぶ ひらがなで でるよ</span></button>
+                <button type="button" data-v="1"><b>漢字</b><span>ならった 漢字で でるよ</span></button>
+            </div>
+            <div id="firstGrade" hidden>
+                <p class="first-q">なんねんせい？</p>
+                <div class="seg" id="firstSegGrade"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button><button type="button" data-v="6">6</button></div>
+                <p class="first-sample" id="firstSample"></p>
+            </div>
+            <p class="first-later">あとから 右上の「せってい」で かえられるよ</p>
+            <div class="row"><button class="btn" id="btnFirstOk" type="button" disabled>けってい</button></div>
         </div>
     </div>
 
@@ -1412,6 +1449,31 @@ $('logoLock').innerHTML = '<svg viewBox="0 0 100 100" width="100%" height="100%"
 $('btnStart').addEventListener('click', enterWorld);
 $('btnSet').addEventListener('click', () => { unlockAudio(); sfx.open(); renderSet(); $('ovSet').hidden = false; });
 $('btnSetClose').addEventListener('click', () => { sfx.del(); $('ovSet').hidden = true; });
+/* ---------- はじめて あそぶ とき ---------- */
+const first = { kanji: null, grade: 0 };
+function renderFirst() {
+    $('firstPick').querySelectorAll('button').forEach(b => b.classList.toggle('on', first.kanji !== null && b.dataset.v === (first.kanji ? '1' : '0')));
+    $('firstGrade').hidden = !first.kanji;
+    $('firstSegGrade').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === first.grade));
+    const keep = [save.kanji, save.grade];
+    save.kanji = true; save.grade = first.grade || 1;
+    $('firstSample').textContent = first.grade ? L('れい：{博士|はかせ}の {絵|え}を {手|て}がかりに パスワードを {見|み}つけよう') : 'なんねんせいかを えらんでね';
+    save.kanji = keep[0]; save.grade = keep[1];
+    $('btnFirstOk').disabled = first.kanji === null || (first.kanji && !first.grade);
+}
+function openFirst() {
+    first.kanji = null; first.grade = save.grade && save.kanji ? save.grade : 0;
+    renderFirst(); $('ovFirst').hidden = false;
+}
+$('firstPick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlockAudio(); sfx.key(3); first.kanji = b.dataset.v === '1'; renderFirst(); });
+$('firstSegGrade').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sfx.key(5); first.grade = +b.dataset.v; renderFirst(); });
+$('btnFirstOk').addEventListener('click', () => {
+    if ($('btnFirstOk').disabled) return;
+    save.kanji = !!first.kanji; if (first.kanji) save.grade = first.grade;
+    save.firstSet = 1; store();
+    $('ovFirst').hidden = true; sfx.ok();
+    applyLang(); if (current === 'scTitle') { cancelAll(); bootText(); }
+});
 $('segSound').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setOpt('sound', b.dataset.v === '1'); });
 $('segKanji').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setOpt('kanji', b.dataset.v === '1'); });
 $('segGrade').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setOpt('grade', +b.dataset.v); });
@@ -1539,7 +1601,7 @@ document.addEventListener('gestureend', () => setTimeout(resetZoomIfNeeded, 50),
 applyLang();
 fitToWindow();
 let revealed = false;
-function reveal() { if (revealed) return; revealed = true; fitToWindow(); $('app').classList.add('is-ready'); bootText(); if (location.hash === '#tool') toolOpen(); }
+function reveal() { if (revealed) return; revealed = true; fitToWindow(); $('app').classList.add('is-ready'); bootText(); if (location.hash === '#tool') toolOpen(); else if (!save.firstSet) openFirst(); }
 setTimeout(reveal, 1500);
 (document.fonts && document.fonts.load ? document.fonts.load('20px "DotGothic16"', 'あ') : Promise.resolve()).then(() => setTimeout(reveal, 300), () => setTimeout(reveal, 300));
 </script>
