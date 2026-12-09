@@ -353,7 +353,7 @@
         .egg-new-ic svg { width: 100%; height: 100%; display: block; }
         #egg-new-pick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, clamp(64px, calc(13 * var(--uvh, 1vh)), 100px)); justify-content: center; gap: clamp(8px, 2vw, 14px); margin: 4px 0 14px; }
         #egg-new-pick[hidden] { display: none; }
-        #egg-new-title, #egg-new-sub { word-break: keep-all; overflow-wrap: anywhere; }
+        #egg-new-title, #egg-new-sub, #regrow-title, #regrow-modal p { word-break: keep-all; overflow-wrap: anywhere; }
         .en-egg { width: 100%; height: auto; aspect-ratio: 1 / 1; padding: 6px; border: 3px solid #CBD5E1; border-radius: 20px; background: #F8FAFC; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; position: relative; }
         .en-egg svg { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); }
         .en-egg.on { border-color: var(--ink); background: #FEF3C7; box-shadow: 0 3px 0 var(--ink); transform: translateY(-2px); }
@@ -4891,18 +4891,32 @@
                     g.appendChild(b);
                 });
             };
-            btn.addEventListener('click', () => {
+            // afterStage：ゲームを はじめようとして ひらいたとき、その ステージの ばんごう（そだてる／このまま あそぶ の あとに はじめる）
+            let afterStage = 0;
+            const title = document.getElementById('regrow-title'), lead = modal.querySelector('p'), cancelBtn = document.getElementById('regrow-cancel');
+            const open = (stage) => {
                 if (evoBusy || CREATURES[state.currentNode].children.length > 0) return;
                 sound.click();
+                afterStage = stage || 0;
+                title.textContent = afterStage ? 'さいしゅう けいたいに なったよ！' : 'どの たまごを そだてる？';
+                lead.textContent = afterStage ? 'どの たまごを そだてる？ ずかんの キャラは ぜんぶ のこるよ。' : 'ずかんの キャラは ぜんぶ のこるよ。スターが 0に なって、えらんだ たまごから そだてられるよ。';
+                cancelBtn.textContent = afterStage ? 'このまま あそぶ' : 'やめる';
                 // さいしょに えらんで おく たまご：まだ コンプリートしていない いちばん あたらしい たまご（なければ いまの たまご）
                 const fresh = state.eggOpen.slice().reverse().find(i => !eggComplete(i) || Object.keys(CREATURES).some(k => CREATURES[k].egg === i && CREATURES[k].rare && !state.discovered.includes(k)));
                 pick = fresh !== undefined ? fresh : eggIndexOf(state.currentNode);
                 renderEggs();
                 modal.classList.remove('hidden');
+            };
+            window.__openRegrow = open;
+            btn.addEventListener('click', () => open(0));
+            cancelBtn.addEventListener('click', () => {
+                const s = afterStage; afterStage = 0;
+                close();
+                if (s) selectStage(s, true); else sound.click();
             });
-            document.getElementById('regrow-cancel').addEventListener('click', () => { sound.click(); close(); });
-            modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+            modal.addEventListener('click', (e) => { if (e.target === modal) { afterStage = 0; close(); } });
             document.getElementById('regrow-go').addEventListener('click', () => {
+                const s = afterStage; afterStage = 0;
                 close();
                 if (evoBusy || CREATURES[state.currentNode].children.length > 0) return;
                 sound.click();
@@ -4921,6 +4935,8 @@
                 const disc = document.querySelector('#home-hero .disc');
                 if (disc) { disc.classList.add('animate-evolve'); setTimeout(() => disc.classList.remove('animate-evolve'), 2000); }
                 try { confetti({ particleCount: 80, spread: 80, origin: { y: 0.4 } }); } catch (_) { /* noop */ }
+                // ゲームを はじめようとして いたなら、たまごが かわるのを 見せてから その ステージを はじめる
+                if (s) homeAnimTimers.push(setTimeout(() => { if (onHomeScreen()) selectStage(s, true); }, 1300));
             });
         }
 
@@ -5502,8 +5518,10 @@
             }, 850);
         }
 
-        function selectStage(stageNum) {
+        function selectStage(stageNum, keepFinal) {
             if (evoBusy) return;
+            // さいしゅう けいたいの まま あそぶと スターが たまらないので、さきに「どの たまごを そだてる？」を だす
+            if (!keepFinal && CREATURES[state.currentNode].children.length === 0 && window.__openRegrow) { window.__openRegrow(stageNum); return; }
             cancelHomeAnims();
             sound.click();
             state.isReviewMode = false;

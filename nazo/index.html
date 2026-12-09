@@ -175,6 +175,15 @@ button { font-family: inherit; color: inherit; -webkit-appearance: none; appeara
 .coinchip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 2px solid var(--line); border-radius: 15px; color: var(--yellow); font-size: 16px; vertical-align: top; background: rgba(255,224,102,.08); }
 .head .r { display: flex; gap: 6px; align-items: center; }
 .coinchip.pop { animation: coinpop .5s ease-out; }
+/* ログインボーナスの おしらせ */
+.daytoast { position: absolute; top: 58px; right: 12px; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border: 2px solid var(--yellow); border-radius: 14px; background: rgba(8,24,34,.96); color: var(--yellow); box-shadow: 0 6px 18px rgba(0,0,0,.45); pointer-events: none; }
+.daytoast .coin { width: 26px; height: 26px; flex: 0 0 26px; }
+.daytoast b { display: block; font-size: 18px; font-weight: normal; white-space: nowrap; }
+.daytoast small { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; margin-top: 2px; }
+.daytoast.show { animation: daytoast 3.2s ease-out forwards; }
+@keyframes daytoast { 0% { opacity: 0; transform: translateY(-10px) scale(.9); } 8% { opacity: 1; transform: translateY(0) scale(1.06); } 14% { transform: scale(1); } 85% { opacity: 1; } 100% { opacity: 0; } }
+.is-portrait .daytoast { top: 52px; right: 8px; padding: 8px 12px; }
+.is-portrait .daytoast b { font-size: 16px; }
 @keyframes coinpop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .box.hintbox { width: 560px; max-width: 94%; text-align: left; padding: 16px 16px; }
 .is-portrait .box.hintbox { width: 372px; }
@@ -445,6 +454,7 @@ button { font-family: inherit; color: inherit; -webkit-appearance: none; appeara
             <div class="ttl" id="selTtl">フォルダを えらぼう</div>
             <div class="r"><span class="coinchip" id="coinSel"><i class="coin"></i><b>0</b></span></div>
         </div>
+        <div class="daytoast" id="dayToast" hidden></div>
         <div class="exp" id="exp">
             <div class="tree" id="tree"></div>
             <div class="pane">
@@ -995,7 +1005,8 @@ function show(id) {
     current = id;
     if (id === 'scTitle') { titleAnims.forEach(a => { try { a.cancel(); } catch (e) {} }); titleAnims = []; entering = false; $('app').classList.remove('inside'); $('tv').hidden = true; }
     if (id === 'scTitle') bootText();
-    if (id === 'scSelect') { renderSelect(); showCoins(); }
+    if (id === 'scSelect') { renderSelect(); showCoins(); setTimeout(() => { if (current === 'scSelect') dailyBonus(); }, 700); }
+    if (id !== 'scSelect') $('dayToast').hidden = true;
 }
 
 /* ---------- タイトル：モニターの中に 入りこむ ---------- */
@@ -1177,6 +1188,7 @@ function renderSelect() {
         b.addEventListener('click', () => { if (fi !== curFolder) pickFolder(fi); });
         tree.appendChild(b);
     }
+    fitTree();
     const list = inFolder(curFolder), n = folderSolved(curFolder);
     $('selTtl').textContent = L('ファイルを {選|えら}ぼう');
     $('selPath').textContent = '> ' + folderName(curFolder);
@@ -1198,6 +1210,28 @@ const MAXLEN = 10;
 const HCOST = [1, 2, 3, 5, 10];
 const hasHint = (p, k) => !!((save.hb[p.id] || 0) & (1 << k));
 /* コイン = とけた 数 ＋ クリアした フォルダ×5 ＋ おまけ － つかった 分 */
+/* 左の フォルダ名が はばに はいらない ときだけ、文字を すこし 小さくする（「とどうふけん 1」の 数字が きれないように） */
+function fitTree() {
+    document.querySelectorAll('#tree .nm').forEach(el => {
+        el.style.fontSize = '';
+        let s = parseFloat(getComputedStyle(el).fontSize) || 16;
+        while (el.scrollWidth > el.clientWidth + 0.5 && s > 11) { s -= 0.5; el.style.fontSize = s + 'px'; }
+    });
+}
+/* ログインボーナス：その日 はじめて ひらいたら コイン ＋1（1日 1回） */
+let dayToastTimer = 0;
+function dailyBonus() {
+    const d = new Date(), key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    if (save.day === key) return;
+    save.day = key; save.bonus = (save.bonus | 0) + 1; store();
+    showCoins(true); sfx.hit();
+    const el = $('dayToast');
+    el.innerHTML = '<i class="coin"></i><span><b></b><small></small></span>';
+    el.querySelector('b').textContent = L('{今日|きょう}の ボーナス！ コイン ＋1');
+    el.querySelector('small').textContent = L('{毎日|まいにち} ひらくと もらえるよ');
+    el.hidden = false; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(dayToastTimer); dayToastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
 function coins() {
     let n = solvedCount() + (save.bonus | 0);
     DIRS.forEach((d, i) => { const l = inFolder(i).length; if (l && folderSolved(i) >= l) n += 5; });
@@ -1643,6 +1677,7 @@ function fitToWindow() {
         crt.style.width = cw + 'px'; crt.style.height = Math.round(cw / 1.2) + 'px';
         play.style.gridTemplateColumns = cw + 'px 1fr';
     }
+    if (current === 'scSelect') fitTree();
 }
 ['resize', 'pageshow', 'load'].forEach(t => window.addEventListener(t, fitToWindow));
 window.addEventListener('resize', () => setTimeout(fitSide, 60));
