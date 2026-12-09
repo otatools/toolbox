@@ -312,14 +312,14 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #oshiiBubble { position: fixed; top: 100px; left: 50%; transform: translateX(-50%) translateY(-6px) scale(0.85); z-index: 3600; background: #ffffff; border: 3px solid #29b36b; border-radius: 20px; padding: 8px 20px; font-weight: 800; font-size: 17px; color: #128a4d; box-shadow: 0 6px 18px rgba(60,50,120,0.22); opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap; }
 #oshiiBubble::after { content: ''; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); border-width: 0 10px 12px 10px; border-style: solid; border-color: transparent transparent #29b36b transparent; }
 #oshiiBubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-/* 「わかった！」（答えている人）と「お題チェンジ！」（描いている人）のふきだしは、
+/* 「正解！」（対戦で、正解してもお題が続くとき）と「お題チェンジ！」（描いている人）のふきだしは、
    #wrongGuessBubble・#oshiiBubbleと同じ形だが、色が押した人ごとに変わる
-   （わかった＝その人自身の色、お題チェンジ＝チェンジボタンと同じ紫）ので、
-   CSS変数(--bubble-color)にしてJS側（showGotItBubble/showOdaiChangeBubble）が
+   （正解＝その人自身の色、お題チェンジ＝チェンジボタンと同じ紫）ので、
+   CSS変数(--bubble-color)にしてJS側（showCorrectBubble/showOdaiChangeBubble）が
    表示するたびに指定する形にしておく。 */
-#gotItBubble, #odaiChangeBubble { position: fixed; top: 100px; left: 50%; transform: translateX(-50%) translateY(-6px) scale(0.85); z-index: 3600; background: #ffffff; border: 3px solid var(--bubble-color, #3ed6c6); border-radius: 20px; padding: 8px 20px; font-weight: 800; font-size: 17px; color: var(--bubble-color, #3ed6c6); box-shadow: 0 6px 18px rgba(60,50,120,0.22); opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap; }
-#gotItBubble::after, #odaiChangeBubble::after { content: ''; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); border-width: 0 10px 12px 10px; border-style: solid; border-color: transparent transparent var(--bubble-color, #3ed6c6) transparent; }
-#gotItBubble.show, #odaiChangeBubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+#correctBubble, #odaiChangeBubble { position: fixed; top: 100px; left: 50%; transform: translateX(-50%) translateY(-6px) scale(0.85); z-index: 3600; background: #ffffff; border: 3px solid var(--bubble-color, #3ed6c6); border-radius: 20px; padding: 8px 20px; font-weight: 800; font-size: 17px; color: var(--bubble-color, #3ed6c6); box-shadow: 0 6px 18px rgba(60,50,120,0.22); opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap; }
+#correctBubble::after, #odaiChangeBubble::after { content: ''; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); border-width: 0 10px 12px 10px; border-style: solid; border-color: transparent transparent var(--bubble-color, #3ed6c6) transparent; }
+#correctBubble.show, #odaiChangeBubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 /* パソコンなど横に余裕がある画面では、まちがえた答えをその人の名前タグから吹き出しで出す。
    人数が増えても分かりやすいよう、上下中央ぞろえではなく、左上を起点に上から順に
    ならべる（左に入りきらない人数のときだけ、右側にも上から続けてならべる）。 */
@@ -329,7 +329,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 .player-tag { position: relative; background: #ffffff; border: 3px solid #ccc; border-radius: 20px; padding: 6px 14px; font-weight: 700; font-size: 14px; box-shadow: 0 3px 10px rgba(60,50,120,0.15); white-space: nowrap; max-width: 30vw; }
 .player-tag-name { display: inline-block; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .player-tag.me { box-shadow: 0 0 0 3px rgba(60,50,120,0.22), 0 3px 10px rgba(60,50,120,0.15); }
-/* ふきだしの色は、まちがい（赤）・おしい（緑）・わかった（押した人の色）・
+/* ふきだしの色は、まちがい（赤）・おしい（緑）・正解（その人の色）・
    お題チェンジ（紫）で変わるので、こちらもCSS変数(--tag-bubble-border /
    --tag-bubble-text)にして、JS側の各show*Bubble関数が表示するたびに指定する。
    （.oshiiクラスは使わなくなったが、過去にキャッシュされたCSSと混ざらないよう
@@ -568,6 +568,18 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
                     <input type="hidden" id="answerLimitIn" value="0">
                 </div>
 
+                <!-- 対戦のときだけ出る設定。1つのお題で、ここで決めた人数が正解したら正解発表にすすむ
+                     （1＝これまでと同じく、最初に正解した1人だけ）。 -->
+                <div class="field" id="winnerLimitField">
+                    <div class="field-label">何人まで正解できる？（対戦）</div>
+                    <div class="stepper">
+                        <button type="button" class="stepper-btn" onclick="stepSetting('winnerLimitIn', -1, 1, 20)">－</button>
+                        <div class="stepper-value" id="winnerLimitInDisplay">1</div>
+                        <button type="button" class="stepper-btn" onclick="stepSetting('winnerLimitIn', 1, 1, 20)">＋</button>
+                    </div>
+                    <input type="hidden" id="winnerLimitIn" value="1">
+                </div>
+
                 <div class="field" id="roundsField">
                     <div class="field-label">ひとり何回描く？</div>
                     <div class="stepper">
@@ -596,7 +608,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
         </div>
         <button type="button" class="btn btn-sub" style="margin-top:10px;" onclick="leaveRoomToMenu()">メインメニューへもどる</button>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.3.7 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.3.8 | ota tools</div>
     </div>
 </div>
 
@@ -620,7 +632,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
     <div id="judgeEffect"></div>
     <div id="wrongGuessBubble"></div>
     <div id="oshiiBubble"></div>
-    <div id="gotItBubble"></div>
+    <div id="correctBubble"></div>
     <div id="odaiChangeBubble"></div>
     <div class="player-sidebar left" id="sidebarLeft"></div>
     <div class="player-sidebar right" id="sidebarRight"></div>
@@ -699,11 +711,6 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
     <!-- 「答えを入力」と「決定」で文字数がちがうので、widthを固定して中身だけ
          入れかえる（固定しないと、切りかわるたびにボタンの大きさが変わってしまう）。 -->
     <button id="toggleKbd" onclick="onToggleKbdBtnClick()" style="display:none; position: fixed; bottom: 15px; right: 15px; z-index: 4500; width: 128px; box-sizing: border-box; padding: 12px 8px; border-radius: 30px; background: #ffcc00; font-weight: bold; border: 2px solid #fff; text-align: center;">答えを入力</button>
-    <!-- 答えている人（描いている人以外）が、まだ正解が言えなくても「もう見当がついた」
-         ときに押すボタン。押すと、押した人の名前タグ（せまい画面では画面上の吹き出し）に
-         その人自身の色で「わかった！」と出て、みんな（特に描いている人）に伝わる。
-         これを見れば、描いている人はお題をむやみにチェンジしなくてよいと判断できる。 -->
-    <button id="gotItBtn" onclick="sendGotIt()" style="display:none; position: fixed; bottom: 15px; left: 15px; z-index: 4500; padding: 12px 24px; border-radius: 30px; background: #ffcc00; color: #5a4600; font-weight: bold; border: 2px solid #fff;">わかった！</button>
     <!-- タイピング入力欄：部屋の設定で「タイピングする」にしたとき、答える人の画面の下に出しっぱなしにする。
          ふつうのキーボードを開いている間は、そちらの入力欄とかぶるので隠す。 -->
     <div id="triesBadge"></div>
@@ -794,7 +801,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "3.7";
+const APP_VERSION = "3.8";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -1684,14 +1691,29 @@ async function changeOdai() {
     liveSegBuffer.push({ t: 'clearall', g: strokeGen });
     await db.ref(`casual_rooms/${myRoom}`).update(updates);
     // 「お題チェンジ！」を自分（描いている人）の名前タグから伝える。
-    // また、お題が変わったので、それまでの「わかった！」表示・回数を使いきった記録は
-    // 役目を終えたことにする（前のお題への「わかった」が、新しいお題にも当てはまるとは限らないため）。
+    // また、お題が変わったので、それまでの「回数を使いきった」記録は役目を終えたことにする。
     // これらは、部屋の情報（casual_rooms）ではなく、小さな別の場所（live_draws/ev）に置く。
-    db.ref(`live_draws/${myRoom}/ev`).update({ odaiChange: { ts: Date.now() }, gotIt: null, outOfTries: null }).catch(() => {});
+    db.ref(`live_draws/${myRoom}/ev`).update({ odaiChange: { ts: Date.now() }, outOfTries: null }).catch(() => {});
     upload();
 }
 
 /* ===== ホスト用：ゲーム進行エンジン ===== */
+// 「何人まで正解できる？」は対戦のときだけ意味があるので、協力のときは設定そのものを隠す。
+function onModeChange() {
+    const f = document.getElementById('winnerLimitField');
+    if (f) f.style.display = (document.getElementById('modeSel').value === 'competitive') ? 'block' : 'none';
+}
+// 部屋の設定から「1つのお題で何人正解したら正解発表にすすむか」を求める。
+// 協力はこれまでどおり1人。対戦は設定の人数（ただし、答えられる人の数より多くはしない）。
+function winnersNeeded(data) {
+    const settings = data.settings || {};
+    let need = 1;
+    if (settings.gameMode === 'competitive') need = Math.max(1, parseInt(settings.winnerLimit) || 1);
+    const state = data.state || {};
+    const users = data.users || {};
+    const guessers = Object.keys(users).filter(uid => uid !== state.currentDrawer && (users[uid] || {}).connected !== false).length;
+    return Math.max(1, Math.min(need, guessers));
+}
 function onEndTypeChange() {
     const endType = document.getElementById('endTypeSel').value;
     document.getElementById('roundsField').style.display = (endType === 'rounds') ? 'block' : 'none';
@@ -1710,7 +1732,8 @@ function broadcastPendingSettings() {
         timeLimitMinutes: parseInt(document.getElementById('timeLimitIn').value) || 5,
         allowChangeOdai: document.getElementById('allowChangeSel').value === '1',
         allowTyping: document.getElementById('allowTypingSel').value === '1',
-        answerLimit: parseInt(document.getElementById('answerLimitIn').value) || 0
+        answerLimit: parseInt(document.getElementById('answerLimitIn').value) || 0,
+        winnerLimit: parseInt(document.getElementById('winnerLimitIn').value) || 1
     };
     authReady.then(() => { db.ref(`casual_rooms/${myRoom}/pendingSettings`).set(pendingSettings); });
 }
@@ -1724,6 +1747,7 @@ async function hostStartGame() {
     const allowChangeOdai = document.getElementById('allowChangeSel').value === '1';
     const allowTyping = document.getElementById('allowTypingSel').value === '1';
     const answerLimit = parseInt(document.getElementById('answerLimitIn').value) || 0;
+    const winnerLimit = parseInt(document.getElementById('winnerLimitIn').value) || 1;
     const snap = await db.ref(`casual_rooms/${myRoom}`).once('value');
     const data = snap.val();
     // ホストのタブを誤って複製していた場合、古いほうのタブからは開始できないようにする
@@ -1744,7 +1768,7 @@ async function hostStartGame() {
     trackWordShown(firstWord);
 
     const updates = {
-        settings: { difficulty: difficulty, roundsPerPerson: roundsPerPerson, gameMode: gameMode, endType: endType, timeLimitMinutes: timeLimitMinutes, allowChangeOdai: allowChangeOdai, allowTyping: allowTyping, answerLimit: answerLimit },
+        settings: { difficulty: difficulty, roundsPerPerson: roundsPerPerson, gameMode: gameMode, endType: endType, timeLimitMinutes: timeLimitMinutes, allowChangeOdai: allowChangeOdai, allowTyping: allowTyping, answerLimit: answerLimit, winnerLimit: winnerLimit },
         turnOrder: turnOrder,
         usedWords: { [firstWord]: true },
         // turnIndexは「いまturnOrderの何番目の人が描いているか」を覚えておく場所。
@@ -1844,7 +1868,10 @@ function allGuessersOutOfTries(data, outMap) {
     const users = data.users || {};
     outMap = outMap || {};
     const guessers = Object.keys(users).filter(uid => uid !== state.currentDrawer && (users[uid] || {}).connected !== false);
-    return guessers.length > 0 && guessers.every(uid => outMap[uid] === key);
+    // すでに正解した人は「もう答えない人」として数える（対戦で複数人が正解できる設定のとき、
+    // 残りの全員が回数を使いきったら、そこで正解発表にすすめるため）。
+    return guessers.length > 0 && guessers.some(uid => outMap[uid] === key) &&
+        guessers.every(uid => (users[uid] || {}).isCorrect || outMap[uid] === key);
 }
 async function hostFinishRound() {
     // 見回りタイマー(hostRunRoundTimer)とリアルタイムリスナー側の即時判定が、通信の
@@ -2051,6 +2078,7 @@ async function leaveRoomToMenu() {
 
 /* ===== 画面の更新 ===== */
 let usersData = {};
+let prevCorrectMap = {}, prevCorrectReady = false; // 「正解！」ふきだし用：前回見たときの正解フラグ
 let roomSettings = {};
 
 // 「入ったつもりが入れていない」まま名前だけ残ってしまった子がいたときのために、
@@ -2258,7 +2286,8 @@ function renderGuestSettingsPreview(ps) {
     const changeLabel = ps.allowChangeOdai ? 'お題チェンジ：できる' : 'お題チェンジ：できない';
     const limitLabel = ps.answerLimit ? `答える回数制限：${ps.answerLimit}回まで` : '答える回数制限：なし';
     const typingLabel = ps.allowTyping ? 'タイピング入力：する' : 'タイピング入力：しない';
-    el.textContent = `むずかしさ：${ps.difficulty || ''}\nあそびかた：${modeLabel}\n${endLabel}\n${changeLabel}\n${typingLabel}\n${limitLabel}`;
+    const winnerLabel = (ps.gameMode !== 'coop') ? `\n正解できる人数：${ps.winnerLimit || 1}人まで` : '';
+    el.textContent = `むずかしさ：${ps.difficulty || ''}\nあそびかた：${modeLabel}\n${endLabel}\n${changeLabel}\n${typingLabel}\n${limitLabel}${winnerLabel}`;
 }
 
 // ゲーム中、パソコンなど横に余裕がある画面では名前タグを左右に出す（スマホでは非表示・CSSで制御）。
@@ -2481,10 +2510,12 @@ window.onload = () => {
     initChoiceGroup('allowTypingGroup', 'allowTypingSel', '0');
 
     // ホストが設定をかえたら、他の端末にもすぐ伝わるようにする
-    ['difficultySel', 'modeSel', 'roundsIn', 'timeLimitIn', 'allowChangeSel', 'allowTypingSel', 'answerLimitIn'].forEach(id => {
+    ['difficultySel', 'modeSel', 'roundsIn', 'timeLimitIn', 'allowChangeSel', 'allowTypingSel', 'answerLimitIn', 'winnerLimitIn'].forEach(id => {
         document.getElementById(id).addEventListener('change', broadcastPendingSettings);
     });
     document.getElementById('endTypeSel').addEventListener('change', onEndTypeChange);
+    document.getElementById('modeSel').addEventListener('change', onModeChange);
+    onModeChange();
     broadcastPendingSettings();
 };
 
@@ -2615,7 +2646,7 @@ authReady.then(async () => {
         processSegBatch(batch);
     });
 
-    // ===== ふきだしになる出来事（まちがえた答え・おしい・わかった・お題チェンジ）の受け取り =====
+    // ===== ふきだしになる出来事（まちがえた答え・おしい・お題チェンジ）の受け取り =====
     // 以前は部屋の情報（casual_rooms）の中に置いていたので、だれかが答えるたびに「部屋の情報まるごと」が
     // 参加者全員へ送りなおされていた（人数が多いほど2乗でふえる）。小さな別の場所（live_draws/{room}/ev）に
     // 移したので、ここで受け取るのは、その出来事ひとつぶんだけ。
@@ -2644,23 +2675,6 @@ authReady.then(async () => {
             showOdaiChangeBubble(currentDrawerUid);
         }
     });
-    // 「わかった！」は複数人がほぼ同時に押しても消し合わないよう、押した人ごと（uidをキー）に受け取る。
-    // 全員ぶんをまとめて受け取ると再送がふえるので、変わった人のぶんだけ届く child_added / child_changed を使う。
-    // 先に1回だけ今ある分を読んで基準にしてから、つなぐ。
-    db.ref(`live_draws/${myRoom}/ev/gotIt`).once('value').then(gsnap => {
-        const gi = gsnap.val() || {};
-        Object.keys(gi).forEach(uid => { lastGotItTs[uid] = gi[uid] ? gi[uid].ts : 0; });
-        gotItInitialized = true;
-        const onGotIt = csnap => {
-            const uid = csnap.key, entry = csnap.val();
-            if (currentIsPlaying && entry && entry.ts > (lastGotItTs[uid] || 0)) {
-                lastGotItTs[uid] = entry.ts;
-                showGotItBubble(uid, entry.name);
-            }
-        };
-        db.ref(`live_draws/${myRoom}/ev/gotIt`).on('child_added', onGotIt);
-        db.ref(`live_draws/${myRoom}/ev/gotIt`).on('child_changed', onGotIt);
-    }).catch(() => {});
     // 回数制限の部屋で「もう答えられない」人がそろったか見るのは、ホストだけでよい
     if (isHost) {
         db.ref(`live_draws/${myRoom}/ev/outOfTries`).on('value', osnap => {
@@ -2820,7 +2834,8 @@ authReady.then(async () => {
                     hostRunRoundTimer(roundEndAt);
                 }
                 else if (state.phase === "countdown") { hostRunCountdown(); }
-            } else if (state.phase === "playing" && (state.correctCount || 0) >= 1) {
+            } else if (state.phase === "playing" && (state.correctCount || 0) >= winnersNeeded(data)) {
+                // （対戦で「何人まで正解できるか」を2人以上にしているときは、その人数がそろうまで続ける）
                 // 1秒ごとの見回り（hostRunRoundTimer）を待たず、正解が入った瞬間に
                 // すぐ次へ進める（見回り自体が端末の最小化などで間引かれても、
                 // ここでなるべく早く反応できるようにする保険）。
@@ -2888,7 +2903,21 @@ authReady.then(async () => {
 
         renderPlayerSidebar(data);
 
-        // （まちがえた答え・おしい・わかった・お題チェンジのふきだしは、通信量を減らすため、
+        // 対戦で複数人が正解できる設定のとき、だれかが正解したら「正解！」のふきだしを出す
+        // （1人だけの設定・協力のときは、すぐ正解発表の画面になるので出さない）。
+        {
+            const multiWinner = roomSettings.gameMode === 'competitive' && (parseInt(roomSettings.winnerLimit) || 1) > 1;
+            Object.keys(usersData).forEach(uid => {
+                const nowCorrect = !!(usersData[uid] && usersData[uid].isCorrect);
+                if (nowCorrect && !prevCorrectMap[uid] && prevCorrectReady && multiWinner && state.phase === "playing" && uid !== myUid) {
+                    showCorrectBubble(uid, usersData[uid].name);
+                }
+                prevCorrectMap[uid] = nowCorrect;
+            });
+            prevCorrectReady = true;
+        }
+
+        // （まちがえた答え・おしい・お題チェンジのふきだしは、通信量を減らすため、
         // 部屋の情報とは別の小さな場所（live_draws/ev）で受け取る。setupEventListenersを参照）
 
         // タブがバックグラウンド化するなどして通信が一瞬とぎれると、Firebaseの
@@ -2968,10 +2997,9 @@ authReady.then(async () => {
         }
 
         document.getElementById('drawTools').style.display = (isDrawer && currentIsPlaying) ? 'flex' : 'none';
-        // 答えている人（描いている人以外・まだ正解していない人）だけに見える2つのボタン。
+        // 答えている人（描いている人以外・まだ正解していない人）だけに見えるボタン。
         const isGuessingNow = currentIsPlaying && !isDrawer && !(usersData[myUid] && usersData[myUid].isCorrect);
         document.getElementById('toggleKbd').style.display = isGuessingNow ? 'block' : 'none';
-        document.getElementById('gotItBtn').style.display = isGuessingNow ? 'block' : 'none';
         updateTypeBar(isGuessingNow);
         updateAnswerLimitUI();
         updateToggleKbdBtn();
@@ -3671,39 +3699,31 @@ function showOshiiBubble(drawerUid, senderName) {
     oshiiHideTimer = setTimeout(() => { el.classList.remove('show'); }, GUESS_BUBBLE_DISPLAY_MS);
 }
 
-// 「わかった！」ボタン：答えている人（描いている人以外）が、まだ正解と入力していなくても
-// 「もう見当がついた」ときに押すと、自分の名前タグ（せまい画面では画面上の吹き出し）に
-// 自分の色で「わかった！」と出る。これを見た描いている人は、お題をチェンジしなくて
-// よいと判断できる（答えそのものは見えないので、ネタバレにはならない）。
-function sendGotIt() {
-    if (isDrawer || !currentIsPlaying) return;
-    if (usersData[myUid] && usersData[myUid].isCorrect) return; // もう正解した人には不要
-    db.ref(`live_draws/${myRoom}/ev/gotIt/${myUid}`).set({ name: myName, ts: Date.now() });
-}
-let lastGotItTs = {}; // uid -> このタブで最後に表示した時刻（oshii/wrongGuessと違い、押した人ごとに覚えておく）
-let gotItInitialized = false;
-let gotItHideTimer = null;
-function showGotItBubble(uid, name) {
+// 対戦で「何人まで正解できるか」を2人以上にしている部屋では、だれかが正解してもお題が続く。
+// そのとき、ほかの人にも「○○さんが正解した」と分かるよう、その人の色でふきだしを出す
+// （名前タグがある広い画面ではタグから、せまい画面では画面上のふきだしで）。答えそのものは出さない。
+let correctBubbleHideTimer = null;
+function showCorrectBubble(uid, name) {
     const color = (usersData[uid] && usersData[uid].color) || '#3ed6c6';
     const tagBubble = document.getElementById(`tagBubble-${uid}`);
     if (wideScreenQuery.matches && crowdedMode) {
-        pushStackBubble(uid, 'わかった！', color, color, GUESS_BUBBLE_DISPLAY_MS);
+        pushStackBubble(uid, '正解！', color, color, GUESS_BUBBLE_DISPLAY_MS);
         return;
     }
     if (wideScreenQuery.matches && tagBubble) {
         setTagBubbleColor(tagBubble, color, color);
-        tagBubble.innerText = 'わかった！';
+        tagBubble.innerText = '正解！';
         tagBubble.classList.add('show');
         clearTimeout(tagBubble._hideTimer);
         tagBubble._hideTimer = setTimeout(() => { tagBubble.classList.remove('show'); }, GUESS_BUBBLE_DISPLAY_MS);
         return;
     }
-    const el = document.getElementById('gotItBubble');
+    const el = document.getElementById('correctBubble');
     el.style.setProperty('--bubble-color', color);
-    el.innerText = `${name ? name + 'さん' : 'だれか'}： わかった！`;
+    el.innerText = `${name ? name + 'さん' : 'だれか'}： 正解！`;
     el.classList.add('show');
-    clearTimeout(gotItHideTimer);
-    gotItHideTimer = setTimeout(() => { el.classList.remove('show'); }, GUESS_BUBBLE_DISPLAY_MS);
+    clearTimeout(correctBubbleHideTimer);
+    correctBubbleHideTimer = setTimeout(() => { el.classList.remove('show'); }, GUESS_BUBBLE_DISPLAY_MS);
 }
 
 // 「お題をチェンジ」したときに、描いている人自身の名前タグから「お題チェンジ！」と
