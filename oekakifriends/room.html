@@ -106,6 +106,8 @@ body { word-break: keep-all; overflow-wrap: break-word; }
    （プレイ中の画面には出したくない、という要望のため）。 */
 .lobby-version-footer { margin-top: clamp(8px, 1.6vh, 16px); font-size: 12px; color: #9497c2; font-weight: 500; letter-spacing: 1px; }
 .room-code-big { font-size: clamp(28px, 6vh, 54px); font-weight: 900; color: #ff8a3d; letter-spacing: clamp(3px, 0.9vh, 7px); margin: clamp(0px, 0.4vh, 4px) 0; }
+.lobby-count { margin-top: clamp(2px, 0.6vh, 6px); font-weight: 700; font-size: clamp(13px, 1.9vh, 16px); color: #4d5085; }
+.lobby-count-num { font-size: clamp(18px, 2.8vh, 26px); font-weight: 900; color: #ff8a3d; }
 .lobby-list { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; text-align: left; background: #f7f8fd; border-radius: 10px; padding: clamp(5px, 1vh, 10px); margin: clamp(4px, 1vh, 10px) 0; max-height: clamp(46px, 10vh, 130px); overflow-y: auto; }
 .lobby-list .user-chip { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; background: #ffffff; border: 2px solid rgba(60,50,120,0.12); border-radius: 20px; font-weight: 600; font-size: 14px; }
 .lobby-list .user-chip.me { box-shadow: 0 0 0 3px rgba(60,50,120,0.18); }
@@ -509,6 +511,8 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
         <h2 style="margin-top:0">部屋番号</h2>
         <div class="room-code-big" id="lobbyRoomCode">----</div>
         <div>この番号をお友だちに伝えてね</div>
+        <!-- いま部屋に入っている人数。名前の一覧は人数が多いとスクロールしないと全部見えないので、数字でも出す。 -->
+        <div class="lobby-count">いま <span class="lobby-count-num" id="lobbyUserCount">0</span> 人</div>
         <div class="lobby-list" id="lobbyUserList"></div>
 
         <div class="color-picker">
@@ -620,7 +624,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
         <div id="infoBarLeft">
             <!-- ゲーム中もずっと部屋番号が見えるようにしておく。ロビー画面を離れたあとに
                  遅れてくる友だちへ部屋番号を伝えたいときに困らないようにするため。 -->
-            <div id="roomCodeBadge" title="部屋番号">部屋<span id="roomCodeBadgeNum"></span></div>
+            <div id="roomCodeBadge" title="部屋番号と、いまつながっている人数">部屋<span id="roomCodeBadgeNum"></span>・<span id="roomCodeBadgeCount">0</span>人</div>
             <div id="drawerDisplay"><span style="white-space:nowrap;">描いている人:</span> <span id="drawerNameSpan">---</span></div>
         </div>
         <div id="limitTimer" style="display:none;"></div>
@@ -2096,6 +2100,7 @@ function renderLobby(data) {
     document.getElementById('lobbyRoomCode').innerText = myRoom;
     const list = document.getElementById('lobbyUserList');
     list.innerHTML = '';
+    document.getElementById('lobbyUserCount').innerText = Object.keys(data.users || {}).length;
     Object.entries(data.users || {}).forEach(([uid, u]) => {
         const chip = document.createElement('div');
         chip.className = 'user-chip' + (uid === myUid ? ' me' : '');
@@ -2727,6 +2732,8 @@ authReady.then(async () => {
         // 「もう今回は正解ずみ」フラグを、サーバー側の実際の状態と常に合わせておく
         // （次のラウンドでisCorrectがリセットされたら、こちらも自動で戻る）。
         myAnswerConfirmed = !!(usersData[myUid] && usersData[myUid].isCorrect);
+        // ゲーム中の画面の上（部屋番号のとなり）に、いまつながっている人数を出す
+        document.getElementById('roomCodeBadgeCount').innerText = Object.values(usersData).filter(u => u && u.connected !== false).length;
 
         if (usersData[myUid]) {
             everConfirmedPresent = true;
