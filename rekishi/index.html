@@ -1555,7 +1555,7 @@ document.addEventListener('wheel', function(e){ if(e.ctrlKey) e.preventDefault()
    ・つながらないとき（オフライン／ファイルを直接開いているとき）は何もしない
    ・同じ版へ何度も読みこみ直して止まらなくならないよう、1つの版につき1回だけ
    ============================================================ */
-var BUILD_ID = '20261211-1300';
+var BUILD_ID = '20261211-1400';
 var updateCheckBusy = false;
 var updateCheckLast = 0;
 var UPDATE_RETRY_MS = 30 * 60 * 1000;  // 確認に失敗したときは、30分たつまで試さない
@@ -3641,6 +3641,21 @@ function rankDevId(){
     return rankDevMem;
   }
 }
+/* 今週・今月・通算は「全員の上位10人」に加えて、「小学生・中高生・大人それぞれの上位10人」も残す
+   （1つのドキュメントに最大40件。読み込み回数は今までと同じ1回）。本日は今までどおり全員の上位100人 */
+var RANK_GROUPS = ['e', 'j', 'o'];
+var RANK_GROUP_LABEL = { e:'小学生', j:'中高生', o:'大人' };
+function rankKeepGroups(id){ return id !== 'd'; }
+function pruneBoard(sorted, id){
+  if(!rankKeepGroups(id)) return sorted.slice(0, rankTop(id));
+  var cnt = { e:0, j:0, o:0 };
+  return sorted.filter(function(e, i){
+    var g = rankGroupOf(e.g), keep = i < rankTop(id);
+    if(g){ if(cnt[g] < RANK_TOP) keep = true; cnt[g]++; }
+    return keep;
+  });
+}
+function rankMyGroup(){ return rankGroupOf(loadRankProfile().age); }   // 前に登録したときの世代（知らなければ''）
 function cleanEntries(list, id){
   var seen = {}, out = [];
   (Array.isArray(list) ? list : []).filter(function(e){
@@ -3652,7 +3667,7 @@ function cleanEntries(list, id){
     }
     out.push(e);
   });
-  return out.slice(0, rankTop(id));
+  return pruneBoard(out, id);
 }
 function myBest(entries){
   var d = rankDevId(), m = 0;
@@ -3665,7 +3680,16 @@ function loadThr(){ try{ return JSON.parse(localStorage.getItem('rekishi.rankThr
 function saveThr(t){ try{ localStorage.setItem('rekishi.rankThr', JSON.stringify(t)); }catch(e){} }
 function updateThr(id, key, entries){
   var t = loadThr();
-  t[id] = { k: key, full: entries.length >= rankTop(id), min: entries.length ? entries[entries.length - 1].s : 0, mine: myBest(entries) };
+  var top = entries.slice(0, rankTop(id));
+  var rec = { k: key, full: top.length >= rankTop(id), min: top.length ? top[top.length - 1].s : 0, mine: myBest(entries) };
+  if(rankKeepGroups(id)){
+    rec.g = {};
+    RANK_GROUPS.forEach(function(g){
+      var gl = entries.filter(function(e){ return rankGroupOf(e.g) === g; }).slice(0, RANK_TOP);
+      rec.g[g] = { full: gl.length >= RANK_TOP, min: gl.length ? gl[gl.length - 1].s : 0 };
+    });
+  }
+  t[id] = rec;
   saveThr(t);
 }
 function mayRankIn(id, key, score){
@@ -3673,7 +3697,10 @@ function mayRankIn(id, key, score){
   var rec = loadThr()[id];
   if(!rec || rec.k !== key) return true;        // まだ知らない（または週・月が変わった）→ 一度読む必要がある
   if(rec.mine && score <= rec.mine) return false;   // この端末の記録のほうが高い（同じ）なら、新しく入れない
-  return !rec.full || score >= rec.min;          // 満員で最下位より下なら、通信しなくても圏外（最下位と同点なら新しいほうが上に入る）
+  if(!rec.full || score >= rec.min) return true;  // 満員で最下位より下なら、通信しなくても圏外（最下位と同点なら新しいほうが上に入る）
+  var g = rankMyGroup(), gr = g && rec.g && rec.g[g];
+  if(g && rankKeepGroups(id) && !gr) return true;   // 世代ごとの記録をまだ知らない → 一度読む
+  return !!(gr && (!gr.full || score >= gr.min));   // 自分の世代（小学生など）の上位10人に入れるか
 }
 
 var RANK_FRESH_MS = 60 * 1000;   // 1分以内に読んだランキングは、読みなおさずにそれを使う（読み込み回数をへらす）
@@ -3689,10 +3716,10 @@ function fetchBoard(key, id){
     return entries;
   });
 }
-function rankPosition(entries, score, id){
+function rankPosition(entries, score, id, g){
   if(myBest(entries) >= score) return rankTop(id) + 1;   // この端末の最高記録を超えていない → 圏外あつかい
   var d = rankDevId(), above = 0;
-  entries.forEach(function(e){ if(e.d !== d && e.s > score) above++; });   // 自分の古い記録は置きかわるので数えない（同点なら新しい記録が上に入る）
+  entries.forEach(function(e){ if(e.d !== d && e.s > score && (!g || rankGroupOf(e.g) === g)) above++; });   // 自分の古い記録は置きかわるので数えない（同点なら新しい記録が上に入る）。g があればその世代の中での順位
   return above + 1;
 }
 
@@ -3758,10 +3785,13 @@ function rankAfterGame(score){
   if(!cands.length){ markDayOut(score); return; }
   Promise.all(cands.map(function(b){
     return fetchBoard(keys[b.id], b.id).then(function(entries){
-      return { id: b.id, label: b.label, key: keys[b.id], pos: rankPosition(entries, score, b.id) };
+      var g = rankKeepGroups(b.id) ? rankMyGroup() : '';
+      var r = { id: b.id, label: b.label, key: keys[b.id], pos: rankPosition(entries, score, b.id) };
+      if(g){ r.g = g; r.gpos = rankPosition(entries, score, b.id, g); }
+      return r;
     });
   })).then(function(res){
-    var hits = res.filter(function(r){ return r.pos <= rankTop(r.id); });
+    var hits = res.filter(function(r){ return r.pos <= rankTop(r.id) || (r.g && r.gpos <= RANK_TOP); });
     var dayHit = hits.some(function(h){ return h.id === 'd'; });
     if(!hits.length){ markDayOut(score); return; }
     if(!document.getElementById('result-screen').classList.contains('active')){   // もう別の画面に移っていたら出さない
@@ -3832,8 +3862,9 @@ function openRankEntry(score, hits){
   list.innerHTML = '';
   hits.forEach(function(h){
     var li = document.createElement('li');
-    li.appendChild(document.createTextNode(h.label + ' '));
-    var b = document.createElement('b'); b.textContent = h.pos;
+    var inAll = h.pos <= rankTop(h.id);
+    li.appendChild(document.createTextNode(h.label + (inAll ? ' ' : '（' + RANK_GROUP_LABEL[h.g] + '）')));
+    var b = document.createElement('b'); b.textContent = inAll ? h.pos : h.gpos;
     li.appendChild(b);
     li.appendChild(document.createTextNode(' 位'));
     list.appendChild(li);
@@ -3956,8 +3987,9 @@ function submitRankEntry(){
             }
             return e;
           });
+          if(changed) es = pruneBoard(es, id);   // 世代を変えたときは、残す記録を選びなおす
           if(rankAllBoards[i].off === 0 && hitIds.indexOf(id) >= 0 && myBest(es) < entry.s){   // 登録するランキング：この端末の記録を新しいものに置きかえる
-            es = es.filter(function(e){ return e.d !== entry.d; }).concat([entry]).sort(rankCmp).slice(0, rankTop(id));
+            es = pruneBoard(es.filter(function(e){ return e.d !== entry.d; }).concat([entry]).sort(rankCmp), id);
             changed = true;
           }
           if(changed) tx.set(refs[i], { entries: es });
@@ -3981,7 +4013,8 @@ function submitRankEntry(){
     if(info.hits.some(function(h){ return h.id === 'd'; })) rankRecordDay(entry.s);
     else markDayOut(entry.s);   // 今週などにだけ登録した（本日は100位圏外）→ 今日の順位は見せる
     closeRankEntry();
-    showToast('ランキングに登録したよ！', 'ok');
+    var entered = rankAllBoards.some(function(b, i){ return b.off === 0 && out[i].some(function(e){ return e.d === entry.d && e.t === entry.t; }); });
+    showToast(entered ? 'ランキングに登録したよ！' : 'この世代では、ランキングに入れなかったよ', entered ? 'ok' : 'ng');
     openRankScreen('result-screen', info.hits[0].id);
   }).catch(function(){
     btn.disabled = false;
@@ -4080,6 +4113,7 @@ function paintRankList(entries){
   var isDay = (rankTab === 'd');
   paintRankGroups();
   if(rankGroup) entries = entries.filter(function(e){ return rankGroupOf(e.g) === rankGroup; });   // 種別でしぼる（順位はしぼった中で1位から）
+  entries = entries.slice(0, rankGroup && !isDay ? RANK_TOP : rankTop(rankTab));   // 全員＝上位10人（本日は100人）、種別＝その世代の上位10人
   var myIdx = -1;
   entries.forEach(function(e, i){ if(myIdx < 0 && isMineEntry(e)) myIdx = i; });
   if(isDay && rankOff === 0 && !rankGroup) paintMyDayRank(myIdx);   // 「あなたの今日の順位」は全員の中の順位なので、全員のときだけ
