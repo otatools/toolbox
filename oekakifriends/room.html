@@ -106,8 +106,16 @@ body { word-break: keep-all; overflow-wrap: break-word; }
    （プレイ中の画面には出したくない、という要望のため）。 */
 .lobby-version-footer { margin-top: clamp(8px, 1.6vh, 16px); font-size: 12px; color: #9497c2; font-weight: 500; letter-spacing: 1px; }
 .room-code-big { font-size: clamp(28px, 6vh, 54px); font-weight: 900; color: #ff8a3d; letter-spacing: clamp(3px, 0.9vh, 7px); margin: clamp(0px, 0.4vh, 4px) 0; }
-.lobby-count { margin-top: clamp(2px, 0.6vh, 6px); font-weight: 700; font-size: clamp(13px, 1.9vh, 16px); color: #4d5085; }
-.lobby-count-num { font-size: clamp(18px, 2.8vh, 26px); font-weight: 900; color: #ff8a3d; }
+.lobby-box { position: relative; }
+.lobby-back-btn {
+    position: absolute; top: clamp(8px, 1.4vh, 14px); left: clamp(8px, 1.6vw, 14px);
+    min-height: 36px; padding: 6px 14px; border-radius: 18px; border: 2px solid rgba(60,50,120,0.14);
+    background: #f7f8fd; color: #4d5085; font-family: inherit; font-weight: 700; font-size: 13px; white-space: nowrap; cursor: pointer;
+}
+.lobby-back-btn:active { transform: translateY(1px); background: #eceefb; }
+/* 「いま○人」は、1行つかわないよう箱の右上に置く（左上の「もどる」と同じ高さ） */
+.lobby-count { position: absolute; top: clamp(8px, 1.4vh, 14px); right: clamp(8px, 1.6vw, 14px); min-height: 36px; display: flex; align-items: baseline; gap: 3px; padding: 4px 12px; border-radius: 18px; background: #fff6ee; font-weight: 700; font-size: 13px; color: #4d5085; white-space: nowrap; }
+.lobby-count-num { font-size: 20px; font-weight: 900; color: #ff8a3d; line-height: 1.3; }
 .lobby-list { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; text-align: left; background: #f7f8fd; border-radius: 10px; padding: clamp(5px, 1vh, 10px); margin: clamp(4px, 1vh, 10px) 0; max-height: clamp(46px, 10vh, 130px); overflow-y: auto; }
 .lobby-list .user-chip { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; background: #ffffff; border: 2px solid rgba(60,50,120,0.12); border-radius: 20px; font-weight: 600; font-size: 14px; }
 .lobby-list .user-chip.me { box-shadow: 0 0 0 3px rgba(60,50,120,0.18); }
@@ -203,6 +211,9 @@ body { word-break: keep-all; overflow-wrap: break-word; }
     #allowChangeField { grid-area: allow; }
     #endTypeField { grid-area: endtype; }
     #roundsField, #timeField { grid-area: rounds; }
+    /* 「はじめる」を右下のマスに入れ、となりの－／＋の段と下をそろえる */
+    #startField { align-self: end; }
+    #startField .btn { margin-top: 0; margin-bottom: calc(clamp(2px, 0.6vh, 6px) + 4px); padding: 6px 15px; min-height: var(--ctrl-h); font-size: clamp(15px, 2.4vh, 19px); box-shadow: 0 4px 0 rgba(0,0,0,0.15); }
     .choice-btn { min-width: 110px; white-space: nowrap; }
 }
 /* ウィンドウを縦に小さくしたとき（ブラウザの高さそのものが低いとき）は、
@@ -508,11 +519,14 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
     <div id="lobbyLoading" class="lobby-loading" aria-label="よみこみ中"><div class="lobby-spinner"></div><div class="lobby-loading-text">へやに入っています...</div></div>
     <div class="lobby-box-wrap">
     <div class="lobby-box">
+        <!-- 「メインメニューへもどる」は、以前は箱のいちばん下に大きなボタンで置いていたが、そのぶん設定の
+             ボタンが小さくなって押しまちがえやすかったので、箱の左上の小さなボタンにした。 -->
+        <button type="button" class="lobby-back-btn" onclick="leaveRoomToMenu()" aria-label="メインメニューへもどる">← もどる</button>
         <h2 style="margin-top:0">部屋番号</h2>
         <div class="room-code-big" id="lobbyRoomCode">----</div>
         <div>この番号をお友だちに伝えてね</div>
         <!-- いま部屋に入っている人数。名前の一覧は人数が多いとスクロールしないと全部見えないので、数字でも出す。 -->
-        <div class="lobby-count">いま <span class="lobby-count-num" id="lobbyUserCount">0</span> 人</div>
+        <div class="lobby-count">いま<span class="lobby-count-num" id="lobbyUserCount">0</span>人</div>
         <div class="lobby-list" id="lobbyUserList"></div>
 
         <div class="color-picker">
@@ -604,15 +618,18 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
                     </div>
                     <input type="hidden" id="timeLimitIn" value="5">
                 </div>
+                <!-- 「はじめる」は、横に広い画面では設定のならびの右下（「何人まで正解できる？」のとなり）に入れて、
+                     下に1段つかわないようにする（そのぶん設定全体を大きく表示できる）。
+                     せまい画面では、今までどおりいちばん下に横いっぱいで出る。 -->
+                <div class="field" id="startField">
+                    <button class="btn btn-orange" onclick="hostStartGame()">はじめる</button>
+                </div>
             </div>
-
-            <button class="btn btn-orange" onclick="hostStartGame()">はじめる</button>
         </div>
         <div id="guestWaitingNote" class="waiting-note" style="display:none;">
             ホストが準備するまで待っててね…
             <div id="guestSettingsPreview" style="margin-top:10px; font-size:14px; color:#4d5085; line-height:1.8; white-space:pre-line;"></div>
         </div>
-        <button type="button" class="btn btn-sub" style="margin-top:10px;" onclick="leaveRoomToMenu()">メインメニューへもどる</button>
     </div>
     <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.0 | ota tools</div>
     </div>
