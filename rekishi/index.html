@@ -975,6 +975,14 @@ button.tl-marker-btn::before{ content:""; position:absolute; left:-18px; right:-
 /* ---- ランキング ---- */
 .rank-tabs{ display:flex; justify-content:center; gap:clamp(6px, 1.4vw, 12px); margin-bottom:clamp(8px, calc(var(--app-h, 100vh) * 0.016), 16px); }
 .rank-tab{ min-width:0; flex:1 1 0; padding-left:4px; padding-right:4px; }
+/* 種別（全員／小学生／中高生／大人）の切りかえ。タブより目立たない、文字だけの小さなボタン */
+.rank-groups{ display:flex; justify-content:center; gap:clamp(4px, 2vw, 14px); margin:calc(-1 * clamp(2px, calc(var(--app-h, 100vh) * 0.006), 6px)) 0 clamp(2px, calc(var(--app-h, 100vh) * 0.006), 6px); }
+.rank-group{
+  -webkit-appearance:none; appearance:none; background:none; border:0; border-bottom:2px solid transparent; border-radius:0;
+  font-family:var(--mincho); font-weight:700; font-size:clamp(12px, calc(var(--app-h, 100vh) * 0.019), 15px); letter-spacing:.08em;
+  color:#9a907c; padding:2px 6px; cursor:pointer; line-height:1.5;
+}
+.rank-group.selected{ color:#3b3528; border-bottom-color:#3b3528; }
 /* タブ・日付・一覧・ページボタンを、一覧と同じ幅の1本の列にそろえる */
 .rank-col{ max-width:22em; margin:0 auto; font-size:clamp(14px, min(calc(var(--app-h, 100vh) * 0.0255), 4.2vw), 22px); }
 .rank-col .rank-list, .rank-col .rank-period-row{ max-width:none; }
@@ -1459,6 +1467,12 @@ button.tl-marker-btn::before{ content:""; position:absolute; left:-18px; right:-
         <button type="button" class="wa-chip rank-tab" data-board="m">今月</button>
         <button type="button" class="wa-chip rank-tab" data-board="a">通算</button>
       </div>
+      <div class="rank-groups" id="rank-groups">
+        <button type="button" class="rank-group" data-group="">全員</button>
+        <button type="button" class="rank-group" data-group="e">小学生</button>
+        <button type="button" class="rank-group" data-group="j">中高生</button>
+        <button type="button" class="rank-group" data-group="o">大人</button>
+      </div>
       <div class="rank-period-row">
         <button type="button" class="rank-arrow" id="rank-prev" aria-label="前の日・週・月"><span>‹</span></button>
         <p class="wa-note rank-period" id="rank-period"></p>
@@ -1541,7 +1555,7 @@ document.addEventListener('wheel', function(e){ if(e.ctrlKey) e.preventDefault()
    ・つながらないとき（オフライン／ファイルを直接開いているとき）は何もしない
    ・同じ版へ何度も読みこみ直して止まらなくならないよう、1つの版につき1回だけ
    ============================================================ */
-var BUILD_ID = '20261115-1110';
+var BUILD_ID = '20261211-1200';
 var updateCheckBusy = false;
 var updateCheckLast = 0;
 var UPDATE_RETRY_MS = 30 * 60 * 1000;  // 確認に失敗したときは、30分たつまで試さない
@@ -3571,6 +3585,11 @@ var rankMem = {};          // key -> { entries, at }
 var rankMine = null;       // 直前に登録した記録 { key, t }
 var rankBack = 'setup-solo-screen';
 var rankTab = 'd';
+var rankGroup = '';        // ランキングで見ている種別（''＝全員、e＝小学生、j＝中高生、o＝大人）
+try{ rankGroup = localStorage.getItem('rekishi.rankGroup') || ''; }catch(e){}
+if(['', 'e', 'j', 'o'].indexOf(rankGroup) < 0) rankGroup = '';
+function rankGroupOf(g){ return g === '小学生' ? 'e' : (g === '中学生' || g === '高校生') ? 'j' : (g === '大学生' || g === '大人' || g === '先生') ? 'o' : ''; }
+function paintRankGroups(){ document.querySelectorAll('.rank-group').forEach(function(b){ b.classList.toggle('selected', b.getAttribute('data-group') === rankGroup); }); }
 var rankPage = 0;          // 本日のランキングで見ているページ（0＝1〜10位）
 var rankPageAuto = true;   // 最初の表示だけ、自分のいるページを自動で開く
 var rankPending = null;    // 入力画面に出しているランクイン情報 { score, hits }
@@ -3606,7 +3625,7 @@ function rankPeriodText(id, off){
   if(id === 'm') return d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
   return 'これまでの全ての記録';
 }
-function rankCmp(a, b){ return (b.s - a.s) || (a.t - b.t); }   // 点数が高い順。同点は先に取った人が上
+function rankCmp(a, b){ return (b.s - a.s) || ((b.t || 0) - (a.t || 0)); }   // 点数が高い順。同点は新しい記録が上
 /* この端末を見分けるための番号（同じ端末は、各ランキングに最高記録1件までにするため） */
 var rankDevMem = '';
 function rankDevId(){
@@ -3654,7 +3673,7 @@ function mayRankIn(id, key, score){
   var rec = loadThr()[id];
   if(!rec || rec.k !== key) return true;        // まだ知らない（または週・月が変わった）→ 一度読む必要がある
   if(rec.mine && score <= rec.mine) return false;   // この端末の記録のほうが高い（同じ）なら、新しく入れない
-  return !rec.full || score > rec.min;           // 満員で最下位以下なら、通信しなくても圏外
+  return !rec.full || score >= rec.min;          // 満員で最下位より下なら、通信しなくても圏外（最下位と同点なら新しいほうが上に入る）
 }
 
 var RANK_FRESH_MS = 60 * 1000;   // 1分以内に読んだランキングは、読みなおさずにそれを使う（読み込み回数をへらす）
@@ -3673,7 +3692,7 @@ function fetchBoard(key, id){
 function rankPosition(entries, score, id){
   if(myBest(entries) >= score) return rankTop(id) + 1;   // この端末の最高記録を超えていない → 圏外あつかい
   var d = rankDevId(), above = 0;
-  entries.forEach(function(e){ if(e.d !== d && e.s >= score) above++; });   // 自分の古い記録は置きかわるので数えない
+  entries.forEach(function(e){ if(e.d !== d && e.s > score) above++; });   // 自分の古い記録は置きかわるので数えない（同点なら新しい記録が上に入る）
   return above + 1;
 }
 
@@ -3993,6 +4012,7 @@ function selectRankTab(id){
   rankPageAuto = true;     // タブを開いたときは、自分のいるページ（いなければ1〜10位）から
   rankOff = 0;             // タブを押したら、いつも「いま」のランキングにもどる
   document.querySelectorAll('.rank-tab').forEach(function(b){ b.classList.toggle('selected', b.getAttribute('data-board') === id); });
+  paintRankGroups();
   rankPaintPeriod();
   rankStartLive(id);
 }
@@ -4058,10 +4078,12 @@ function paintRankList(entries){
   pages.innerHTML = ''; pages.hidden = true;
   me.hidden = true; me.textContent = '';
   var isDay = (rankTab === 'd');
+  paintRankGroups();
+  if(rankGroup) entries = entries.filter(function(e){ return rankGroupOf(e.g) === rankGroup; });   // 種別でしぼる（順位はしぼった中で1位から）
   var myIdx = -1;
   entries.forEach(function(e, i){ if(myIdx < 0 && isMineEntry(e)) myIdx = i; });
-  if(isDay && rankOff === 0) paintMyDayRank(myIdx);
-  if(!entries.length){ fillRankBlanks(ol, 0, 'まだ記録がありません'); return; }
+  if(isDay && rankOff === 0 && !rankGroup) paintMyDayRank(myIdx);   // 「あなたの今日の順位」は全員の中の順位なので、全員のときだけ
+  if(!entries.length){ fillRankBlanks(ol, 0, rankGroup ? 'この種別の記録はまだありません' : 'まだ記録がありません'); return; }
   var start = 0, end = entries.length;
   if(isDay){
     var nPages = Math.ceil(entries.length / RANK_PAGE);
@@ -4382,6 +4404,15 @@ function openHowto(mode, from){
   document.getElementById('rank-next').addEventListener('click', function(){ rankNav(-1); });
   document.querySelectorAll('.rank-tab').forEach(function(b){
     b.addEventListener('click', function(){ selectRankTab(b.getAttribute('data-board')); });
+  });
+  document.querySelectorAll('.rank-group').forEach(function(b){
+    b.addEventListener('click', function(){
+      rankGroup = b.getAttribute('data-group') || '';
+      try{ localStorage.setItem('rekishi.rankGroup', rankGroup); }catch(e){}
+      rankPageAuto = true;
+      var mem = rankMem[rankKeyAt(rankTab, rankOff)];
+      if(mem) paintRankList(mem.entries); else paintRankGroups();   // 読みなおさず、手元の表をしぼりなおすだけ（通信しない）
+    });
   });
 })();
 
