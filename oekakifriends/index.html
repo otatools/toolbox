@@ -281,7 +281,7 @@
             <button class="btn btn-sub" onclick="backToSelect()">もどる</button>
         </div>
 
-        <div class="footer">お絵かきクイズ フレンズ | ver.3.8 | ota tools</div>
+        <div class="footer">お絵かきクイズ フレンズ | ver.4.0 | ota tools</div>
     </div>
 
     <script>
@@ -352,7 +352,7 @@
         // （ensureVersionOk参照）。すでにキャッシュされた古いページがそのまま動いていて、
         // 新しいバージョンの人と混ざって遊ぶと、部屋の中のデータの形が食いちがって
         // おかしな動きになることがあるのを防ぐため。
-        const APP_VERSION = "3.8";
+        const APP_VERSION = "4.0";
         function isVersionOlder(a, b) {
             const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
             const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -562,30 +562,39 @@
             if (el.value !== converted) el.value = converted;
         }
 
-        // 遊び終わった（state.phase === "final"）のに、「部屋を閉じる」を押さずにそのまま
-        // タブ・アプリを閉じられてしまった部屋は、room.html側の切断時の自動削除（onDisconnect）
-        // でだいたい片づくようになったが、それでも稀に（タブを閉じずに何日も放置した場合など）
-        // 残ってしまうことがある。ここでは「新しく部屋を作るたび」に、ついでのおまけ処理として、
-        // 「終わっている（final）のに、作られてから6時間以上たっている部屋」だけをまとめて
-        // 掃除する。実際に今つかっている途中の部屋（lobby/countdown/playing/result）には
-        // 絶対にさわらないので、誰かが今まさに遊んでいる部屋を誤って消す心配はない。
+        // 使われなくなった部屋の自動そうじ。
+        // 遊び終わった部屋や、ロビーのまま閉じられた部屋は、room.html側の切断時の自動削除（onDisconnect）で
+        // だいたい片づくが、ゲームの途中で全員がいなくなった部屋（授業の終わりにタブを閉じた場合など）は
+        // 残ってしまう。そこで「新しく部屋を作るたび」に、ついでのおまけ処理として、
+        //   ・作られてから2時間以上たっていて（1回の遊びが2時間をこえることはない）、
+        //   ・しかも、この20分のあいだ、だれの画面からも「まだ開いています」の合図（presence。room.htmlが
+        //     5分おきに書いている）が来ていない
+        // 部屋を、途中のものもふくめてまとめて消す（線のデータlive_draws・合図presenceもいっしょに）。
+        // 2つめの条件があるので、「同じ部屋でもう一度あそぶ」で長く使いつづけている部屋は、
+        // 2時間をこえていても消えない。
         // 部屋を作るたびに毎回この掃除を待たせると「部屋を作る」ボタンの反応が遅くなるので、
         // 結果を待たずに裏でこっそり実行する（失敗しても部屋作成そのものには影響させない）。
         function cleanupStaleFinishedRooms() {
-            const STALE_AFTER_MS = 6 * 60 * 60 * 1000; // 6時間
-            // 【通信量の注意】以前は「phaseがfinalの部屋」で探していたが、その条件だと
-            // Firebase側で絞りこめず（インデックスが無いため）、部屋を作るたびに全部屋の
-            // 情報を丸ごとダウンロードしていた。「作られてから6時間以上たった部屋」だけを、
-            // createdAtの古い順に最大50件だけ取ってくるようにする（ルール側に
-            // ".indexOn": ["createdAt"] を入れておくと、サーバー側で絞りこまれる）。
+            const STALE_AFTER_MS = 2 * 60 * 60 * 1000;   // 2時間
+            const ALIVE_WITHIN_MS = 20 * 60 * 1000;      // 20分
+            // 【通信量の注意】「作られてから2時間以上たった部屋」だけを、createdAtの古い順に最大50件だけ
+            // 取ってくる（ルール側に ".indexOn": ["createdAt"] を入れてあるので、サーバー側で絞りこまれる）。
+            // 全部屋を丸ごとダウンロードする形にしてはいけない。
             db.ref('casual_rooms').orderByChild('createdAt').endAt(Date.now() - STALE_AFTER_MS).limitToFirst(50).once('value')
                 .then(snap => {
                     const now = Date.now();
                     snap.forEach(child => {
                         const room = child.val();
-                        if (room && room.createdAt && (now - room.createdAt) > STALE_AFTER_MS && room.state && room.state.phase === 'final') {
-                            db.ref(`casual_rooms/${child.key}`).remove().catch(() => {});
-                        }
+                        const roomId = child.key;
+                        if (!(room && room.createdAt && (now - room.createdAt) > STALE_AFTER_MS)) return;
+                        db.ref(`presence/${roomId}`).once('value').then(psnap => {
+                            const pres = psnap.val() || {};
+                            const alive = Object.keys(pres).some(uid => typeof pres[uid] === 'number' && (Date.now() - pres[uid]) < ALIVE_WITHIN_MS);
+                            if (alive) return; // まだだれかが開いている部屋にはさわらない
+                            db.ref(`casual_rooms/${roomId}`).remove().catch(() => {});
+                            db.ref(`live_draws/${roomId}`).remove().catch(() => {});
+                            db.ref(`presence/${roomId}`).remove().catch(() => {});
+                        }).catch(() => {});
                     });
                 })
                 .catch(() => {}); // うまくいかなくても部屋作成には影響させない
@@ -671,16 +680,30 @@
                 await authReady;
                 if (!(await ensureVersionOk())) { return; }
 
-                const roomSnap = await db.ref(`casual_rooms/${room}`).once('value');
-                if (!roomSnap.exists()) {
+                // 【通信量の注意】以前はここで部屋の情報を丸ごと読んでいた（参加者全員ぶん・出たお題の一覧なども
+                // ふくむ）。入る人ごとに読むので、40人のクラスだと「人数×人数」ぶんになっていた。
+                // 入るのに必要な小さな部分だけを読む。ロビーのときは、ほかの人の情報は読まない
+                // （色は、room.html側のensureMyColorが、入ったあとに決める）。
+                const [hostSnap, phaseSnap, settingsSnap, meSnap] = await Promise.all([
+                    db.ref(`casual_rooms/${room}/hostUid`).once('value'),
+                    db.ref(`casual_rooms/${room}/state/phase`).once('value'),
+                    db.ref(`casual_rooms/${room}/settings`).once('value'),
+                    db.ref(`casual_rooms/${room}/users/${makeUid(name)}`).once('value')
+                ]);
+                if (!hostSnap.exists() && !phaseSnap.exists()) {
                     alert('その部屋番号は見つかりません。部屋番号を確認してね。');
                     btn.disabled = false;
                     return;
                 }
-                const roomData = roomSnap.val();
-                const phase = (roomData.state || {}).phase || 'lobby';
-
-                const existingUsers = roomData.users || {};
+                const phase = phaseSnap.val() || 'lobby';
+                const roomSettingsAtJoin = settingsSnap.val() || {};
+                const myOldEntry = meSnap.val(); // 同じ名前の席がすでにあれば、その中身（切れて入りなおしたとき）
+                // ロビー以外（ゲームの途中・最終結果）で入るときだけ、ほかの人の色・残り回数が必要なので読む
+                let existingUsers = {};
+                if (phase !== 'lobby') {
+                    existingUsers = (await db.ref(`casual_rooms/${room}/users`).once('value')).val() || {};
+                }
+                if (myOldEntry) existingUsers[makeUid(name)] = myOldEntry;
                 // 名前からその子のID（uid）を決めているので、「同じ名前を持つ人がいる」ことは
                 // 「自分がもう一度入ろうとしている（＝いったん切れて戻ってきた）」ことと
                 // 見分けがつかない。以前はここで一律にブロックしていたため、通信が切れて
@@ -700,15 +723,20 @@
                     backToSelect(); // 名前を変える必要があるので、なまえ入力からやり直す最初の画面へ
                     return;
                 }
-                const takenColors = Object.values(existingUsers).map(u => u && u.color).filter(Boolean);
-                await db.ref(`casual_rooms/${room}/users/${uid}`).update({
+                const myEntry = {
                     name: name,
-                    score: (roomData.users && roomData.users[uid] && roomData.users[uid].score) || 0,
+                    score: (myOldEntry && myOldEntry.score) || 0,
                     image: "",
                     isCorrect: false,
-                    joinedAt: Date.now(),
-                    color: pickRandomColor(takenColors)
-                });
+                    joinedAt: Date.now()
+                };
+                // 色：ロビーで入るときは、ここでは決めない（もとの色があればそのまま。無ければroom.htmlが
+                // ほかの人とかぶらない色をえらぶ）。ゲームの途中などで入るときは、今までどおりここで決める。
+                if (phase !== 'lobby') {
+                    const takenColors = Object.entries(existingUsers).filter(([k]) => k !== uid).map(([, u]) => u && u.color).filter(Boolean);
+                    myEntry.color = (myOldEntry && myOldEntry.color) || pickRandomColor(takenColors);
+                }
+                await db.ref(`casual_rooms/${room}/users/${uid}`).update(myEntry);
 
                 // 遅れてきた子でも、途中からでも入れるようにする。ゲームがもう始まって
                 // いる（ロビー・最終結果の画面ではない）ときは、いまの順番（turnOrder）の
@@ -725,14 +753,14 @@
                     // （「時間で終了」のときは、みんなと同じ順番の輪にただ加わるだけでよい）。
                     // フルの回数をもらえるのではなく、いま一番進んでいる子（＝残り回数が
                     // いちばん少ない子）に合わせた、残りの回数だけをもらう。
-                    if ((roomData.settings || {}).endType === 'rounds') {
+                    if (roomSettingsAtJoin.endType === 'rounds') {
                         const latestUsersSnap = await db.ref(`casual_rooms/${room}/users`).once('value');
                         const latestUsers = latestUsersSnap.val() || {};
                         const remainders = Object.entries(latestUsers)
                             .filter(([otherUid]) => otherUid !== uid)
                             .map(([, u]) => (u && typeof u.roundsRemaining === 'number') ? u.roundsRemaining : null)
                             .filter(v => v !== null);
-                        const roundsForNewcomer = remainders.length ? Math.min(...remainders) : ((roomData.settings || {}).roundsPerPerson || 1);
+                        const roundsForNewcomer = remainders.length ? Math.min(...remainders) : (roomSettingsAtJoin.roundsPerPerson || 1);
                         await db.ref(`casual_rooms/${room}/users/${uid}/roundsRemaining`).set(roundsForNewcomer);
                     }
                 }

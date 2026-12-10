@@ -173,6 +173,8 @@ body { word-break: keep-all; overflow-wrap: break-word; }
 }
 /* 2人だけの部屋では「対戦」は選べない（1人が描いて1人が当てるだけになってしまうため）ので、
    ボタンごと薄くして押せないようにする。押せない理由が一目で分かるよう、うっすら文字を添える。 */
+/* 今のあそびかたでは使わない設定（場所は残して、うすくして押せなくする） */
+.field.is-disabled { opacity: 0.35; pointer-events: none; }
 .choice-btn.disabled { opacity: 0.4; pointer-events: none; box-shadow: none; position: relative; }
 .stepper { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 1.4vh, 14px); margin: clamp(2px, 0.6vh, 6px) 0; background: #f7f8fd; border-radius: 10px; min-height: var(--ctrl-h); box-sizing: border-box; padding: 0 clamp(8px, 1.2vw, 14px); }
 .stepper-btn {
@@ -568,10 +570,10 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
                     <input type="hidden" id="answerLimitIn" value="0">
                 </div>
 
-                <!-- 対戦のときだけ出る設定。1つのお題で、ここで決めた人数が正解したら正解発表にすすむ
+                <!-- 対戦のときだけ使える設定（協力のときは、場所はそのままでうすく表示する）。1つのお題で、ここで決めた人数が正解したら正解発表にすすむ
                      （1＝これまでと同じく、最初に正解した1人だけ）。 -->
                 <div class="field" id="winnerLimitField">
-                    <div class="field-label">何人まで正解できる？（対戦）</div>
+                    <div class="field-label">何人まで正解できる？（対戦のとき）</div>
                     <div class="stepper">
                         <button type="button" class="stepper-btn" onclick="stepSetting('winnerLimitIn', -1, 1, 20)">－</button>
                         <div class="stepper-value" id="winnerLimitInDisplay">1</div>
@@ -608,7 +610,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
         </div>
         <button type="button" class="btn btn-sub" style="margin-top:10px;" onclick="leaveRoomToMenu()">メインメニューへもどる</button>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.3.8 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.0 | ota tools</div>
     </div>
 </div>
 
@@ -801,7 +803,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "3.8";
+const APP_VERSION = "4.0";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -1698,10 +1700,12 @@ async function changeOdai() {
 }
 
 /* ===== ホスト用：ゲーム進行エンジン ===== */
-// 「何人まで正解できる？」は対戦のときだけ意味があるので、協力のときは設定そのものを隠す。
+// 「何人まで正解できる？」は対戦のときだけ意味がある。ただし協力のときに設定そのものを隠すと、
+// 対戦⇔協力を切りかえるたびに設定の箱の高さが変わり、画面全体の大きさまで変わって見えてしまう。
+// そこで場所はそのまま残し、協力のときは「うすくして押せない」状態にするだけにする。
 function onModeChange() {
     const f = document.getElementById('winnerLimitField');
-    if (f) f.style.display = (document.getElementById('modeSel').value === 'competitive') ? 'block' : 'none';
+    if (f) f.classList.toggle('is-disabled', document.getElementById('modeSel').value !== 'competitive');
 }
 // 部屋の設定から「1つのお題で何人正解したら正解発表にすすむか」を求める。
 // 協力はこれまでどおり1人。対戦は設定の人数（ただし、答えられる人の数より多くはしない）。
@@ -2286,7 +2290,8 @@ function renderGuestSettingsPreview(ps) {
     const changeLabel = ps.allowChangeOdai ? 'お題チェンジ：できる' : 'お題チェンジ：できない';
     const limitLabel = ps.answerLimit ? `答える回数制限：${ps.answerLimit}回まで` : '答える回数制限：なし';
     const typingLabel = ps.allowTyping ? 'タイピング入力：する' : 'タイピング入力：しない';
-    const winnerLabel = (ps.gameMode !== 'coop') ? `\n正解できる人数：${ps.winnerLimit || 1}人まで` : '';
+    // 協力のときも行数を変えない（行が増えたりへったりすると、画面の大きさが変わって見えるため）
+    const winnerLabel = `\n正解できる人数：${(ps.gameMode !== 'coop') ? (ps.winnerLimit || 1) : 1}人まで`;
     el.textContent = `むずかしさ：${ps.difficulty || ''}\nあそびかた：${modeLabel}\n${endLabel}\n${changeLabel}\n${typingLabel}\n${limitLabel}${winnerLabel}`;
 }
 
@@ -2653,22 +2658,34 @@ authReady.then(async () => {
     // 最初に届いたものは「基準」にするだけで表示しない（途中参加・リロード直後に、過去のふきだしが出ないように）。
     db.ref(`live_draws/${myRoom}/ev/wrongGuess`).on('value', esnap => {
         const wg = esnap.val();
-        if (!wrongGuessInitialized) { wrongGuessInitialized = true; lastWrongGuessTs = wg ? wg.ts : 0; return; }
-        if (currentIsPlaying && wg && wg.ts > lastWrongGuessTs) {
-            lastWrongGuessTs = wg.ts;
-            showWrongGuessBubble(wg.uid, wg.name, wg.text || "");
+        __tr('ふきだし：まちがい', wg);
+        // 【通信量の注意】まちがえた答えは、答えるたびに全員へ配られる（人数が多いほど回数も多い）ので、
+        // 中身はできるだけ小さくしてある：x＝答えの文字、u＝答えた人のID、t＝時刻。
+        // 名前は送らず、受け取った側が参加者の情報（usersData）から引く。
+        const wgTs = wg ? (wg.t || wg.ts || 0) : 0;
+        if (!wrongGuessInitialized) { wrongGuessInitialized = true; lastWrongGuessTs = wgTs; return; }
+        if (currentIsPlaying && wg && wgTs > lastWrongGuessTs) {
+            lastWrongGuessTs = wgTs;
+            const wgUid = wg.u || wg.uid;
+            const wgName = (usersData[wgUid] && usersData[wgUid].name) || wg.name || "";
+            showWrongGuessBubble(wgUid, wgName, wg.x || wg.text || "");
         }
     });
     db.ref(`live_draws/${myRoom}/ev/oshii`).on('value', esnap => {
         const og = esnap.val();
-        if (!oshiiInitialized) { oshiiInitialized = true; lastOshiiTs = og ? og.ts : 0; return; }
-        if (currentIsPlaying && og && og.ts > lastOshiiTs) {
-            lastOshiiTs = og.ts;
-            showOshiiBubble(currentDrawerUid, og.name);
+        __tr('ふきだし：おしい', og);
+        // 「おしい！」を出すのは描いている人だけなので、名前は送らず、参加者の情報から引く
+        const ogTs = og ? (og.t || og.ts || 0) : 0;
+        if (!oshiiInitialized) { oshiiInitialized = true; lastOshiiTs = ogTs; return; }
+        if (currentIsPlaying && og && ogTs > lastOshiiTs) {
+            lastOshiiTs = ogTs;
+            const ogName = (usersData[currentDrawerUid] && usersData[currentDrawerUid].name) || og.name || "";
+            showOshiiBubble(currentDrawerUid, ogName);
         }
     });
     db.ref(`live_draws/${myRoom}/ev/odaiChange`).on('value', esnap => {
         const oc = esnap.val();
+        __tr('ふきだし：お題チェンジ', oc);
         if (!odaiChangeInitialized) { odaiChangeInitialized = true; lastOdaiChangeTs = oc ? oc.ts : 0; return; }
         if (currentIsPlaying && oc && oc.ts > lastOdaiChangeTs) {
             lastOdaiChangeTs = oc.ts;
@@ -3514,18 +3531,21 @@ async function checkAnswer() {
     const roundNumberAtSubmit = currentProgressRoundNumber;
     answerSubmitInFlight = true;
     try {
-        // 部屋まるごとではなく、判定に必要な3つの小さな値だけを読む（通信量を減らすため）
-        const [stateSnap, roundSnap, meSnap] = await Promise.all([
+        // 部屋まるごとではなく、判定に必要な小さな値だけを読む（通信量を減らすため）。
+        // 【通信量の注意】1回読むたびに、中身とは別に通信のやりとりのぶんがかかる。答えるたびに走る場所なので、
+        // 読む回数そのものを減らす。「自分がもう正解ずみか」は自分しか書きかえない値で、この端末が
+        // いつも最新を持っている（usersData・myAnswerConfirmed）ので、読みなおさない。
+        const [stateSnap, roundSnap] = await Promise.all([
             db.ref(`casual_rooms/${myRoom}/state`).once('value'),
-            db.ref(`casual_rooms/${myRoom}/progress/roundNumber`).once('value'),
-            db.ref(`casual_rooms/${myRoom}/users/${myUid}/isCorrect`).once('value')
+            db.ref(`casual_rooms/${myRoom}/progress/roundNumber`).once('value')
         ]);
+        __tr('答えるときの確認', stateSnap.val());
         const state = stateSnap.val();
         if (!state) return;
         if (state.phase !== "playing") return;
         const freshRoundNumber = (typeof roundSnap.val() === 'number') ? roundSnap.val() : 0;
         if (freshRoundNumber !== roundNumberAtSubmit) return;
-        if (meSnap.val()) { myAnswerConfirmed = true; return; }
+        if (usersData[myUid] && usersData[myUid].isCorrect) { myAnswerConfirmed = true; return; }
 
         if (toHira(val) === toHira(state.correctAnswer)) {
             myAnswerConfirmed = true;
@@ -3558,7 +3578,7 @@ async function checkAnswer() {
                 db.ref(`live_draws/${myRoom}/ev/outOfTries/${myUid}`).set(`${freshRoundNumber}|${state.correctAnswer}`)
                     .catch(err => console.error('outOfTriesの書きこみに失敗', err));
             }
-            db.ref(`live_draws/${myRoom}/ev/wrongGuess`).set({ text: val, name: myName, uid: myUid, ts: Date.now() });
+            db.ref(`live_draws/${myRoom}/ev/wrongGuess`).set({ x: val, u: myUid, t: Date.now() });
             clearAnswerInputs();
             focusTypeInputIfShown();
         }
@@ -3671,7 +3691,7 @@ function showWrongGuessBubble(uid, name, text) {
 // （ボタン自体は描いている人にしか表示されない）
 function sendOshii() {
     if (!isDrawer || !currentIsPlaying) return;
-    db.ref(`live_draws/${myRoom}/ev/oshii`).set({ uid: myUid, name: myName, ts: Date.now() });
+    db.ref(`live_draws/${myRoom}/ev/oshii`).set({ t: Date.now() });
 }
 let lastOshiiTs = 0;
 let oshiiInitialized = false;
