@@ -631,7 +631,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
             <div id="guestSettingsPreview" style="margin-top:10px; font-size:14px; color:#4d5085; line-height:1.8; white-space:pre-line;"></div>
         </div>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.0 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.1 | ota tools</div>
     </div>
 </div>
 
@@ -824,7 +824,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "4.0";
+const APP_VERSION = "4.1";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -854,7 +854,17 @@ async function ensureVersionOk() {
 // Safariのプライベートブラウズ等でindexedDBが使えないと、Firebase Authのログイン状態の
 // 保存処理がフリーズすることがある（index.htmlと同じ理由）。ログイン状態をページを
 // またいで覚えておく必要はないので、メモリ上だけに置く方式にしてindexedDBを使わないようにする。
-try { firebase.auth().setPersistence(firebase.auth.Auth.Persistence.NONE).catch(() => {}); } catch (e) {}
+// 【大事な注意】ログイン状態の保存先は「そのタブを開いている間だけ覚えておく」方式（SESSION。sessionStorageを使い、
+// indexedDBは使わない）にする。以前は「まったく覚えない」方式（NONE）だったが、それだと入口の画面と部屋の画面で
+// 1回ずつ、読み込みなおすたびにもう1回、新しい匿名アカウントを作ることになる。Firebaseには
+// 「同じIPアドレスからの新しいアカウント作成は1時間に100件まで」という上限があり、学校は全員が同じIPアドレスに
+// なるので、40人のクラスだと1回入るだけで約80件になり、同じ時間に何回か使うと上限をこえて
+// 「部屋に接続できませんでした」になっていた。SESSIONなら1つのタブにつき1件ですむ。
+// sessionStorageが使えない環境では、今までどおりNONEにもどす。
+try {
+    firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION)
+        .catch(() => firebase.auth().setPersistence(firebase.auth.Auth.Persistence.NONE).catch(() => {}));
+} catch (e) {}
 
 // 通信が切れているあいだは、正解の判定や部屋を閉じる操作などがサーバーに
 // 届かず、画面が止まって見えることがある。".info/connected" はFirebaseが
