@@ -2139,7 +2139,7 @@ return {recog:recog};
         try {
             if (!FICTION[w] && (isBad(w) || (typeof isOtaInsult === 'function' && isOtaInsult(w)))) return { t: 'bad', heavy: isHeavy(w) || (typeof isOtaInsult === 'function' && isOtaInsult(w)) };
             if (schoolW(w)) return schoolAsk(w) ? { t: 'q', school: true } : (ASK2[w] ? { t: 'ask2', g: ASK2[w] } : { t: 'q' });
-            var fiction = FICTION[w] || null, notWord = !!fiction || isNotWord(w), numOver = !notWord && isNumOver(w), qtyX = !notWord && !numOver && isQty(w);
+            var fiction = FICTION[w] || null, notWord = !!fiction || isNotWord(w), numOver = !notWord && (isNumOver(w) || NUM_MANKO.test(w)), qtyX = !notWord && !numOver && isQty(w);
             if (qtyX) return { t: 'x', msg: 'その ことばは つくれないよ', qty: true };
             if (fiction) return { t: 'x', msg: fiction };
             if (notWord) return { t: 'x', msg: 'ことばじゃないよ' };
@@ -2538,7 +2538,9 @@ return {recog:recog};
     BAD_SAFE = BAD_SAFE.concat(['こえをころす', 'あしおとをころす', 'あじをころす', 'こころ', 'おかまい', 'おかまめし', 'おかまのふた', 'ききもらし', 'みもらし', 'かきもらし', 'いいもらし', 'とりもらし', 'ばーかうんたー']);   // ふつうの ことば（いきを ころす・こころして・おかまいなく・ききもらし など）は 禁止に しない
     var BAD2 = decodeURIComponent(escape(atob('44Gh44KT44GTLOOBjeOCk+OBn+OBvizjgb7jgpPjgZMs44Gh44KT44Gh44KT'))).split(','), OK2 = decodeURIComponent(escape(atob('44Gu44Gp44Gh44KT44GTLOOBoeOCk+OBguOBquOBlCzjgYvjgaHjgpPjgZM='))).split(',');
     var PRON_RX = new RegExp(decodeURIComponent(escape(atob('KOOBguOBquOBn3zjgYrjgb7jgYh844GN44GV44G+fOOBiuOCgeOBiHzjgYrjgoHjg7x844Gm44KB44GIfOOBpuOCgeODvCko44GvfOOBrnzjgaPjgaYpPyjjgYbjgpPjgZN844GG44KT44GhfOOBsOOBi3zjgbDjg7zjgYt844GC44G7fOOBtuOBmXzjgafjgbZ844GP44GafOOBlOOBv3zjgY/jgZXjgYR844Gv44GSfOOBtuOBnyk='))));   // 「あなた／おまえ ＋ わるぐち」
+    var NUM_MANKO = /^(?:いち|いっ|に|さん|よん|し|ご|ろく|ろっ|なな|しち|はち|はっ|きゅう|く|じゅう|じゅっ|ひゃく|びゃく|ぴゃく|せん|ぜん|なん|いく)+まんこ$/;   // 「いちまんこ（一万個）」などの かず。わるい ことばに しない（すうじは 0〜10 までと でる）
     function badHit(w) {
+        if (NUM_MANKO.test(w)) return '';
         var m = w.match(BAD.rx);
         if (m) return w;
         if (PRON_RX.test(w)) return w;
@@ -2893,7 +2895,7 @@ return {recog:recog};
 
         var word = w0;
         var sch = schoolW(word);   // 〇〇しょうがっこう は ×に しない
-        var fiction = sch ? null : (FICTION[word] || null), notWord = !sch && (!!fiction || isNotWord(word)), numOver = !sch && !notWord && isNumOver(word);
+        var fiction = sch ? null : (FICTION[word] || null), notWord = !sch && (!!fiction || isNotWord(word)), numOver = !sch && !notWord && (isNumOver(word) || NUM_MANKO.test(word));
         var qtyX = !sch && !notWord && !numOver && isQty(word);   // 数量ことば（さんばんめ・ごにん など）は ×「その ことばは つくれないよ」
         if (qtyX) numOver = true;
         var person = !sch && !notWord && !numOver && !isChar(word) && isPerson(word);
