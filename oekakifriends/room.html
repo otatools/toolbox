@@ -20,7 +20,6 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-auth-compat.js"></script>
 <script src="odailist.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -631,7 +630,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
             <div id="guestSettingsPreview" style="margin-top:10px; font-size:14px; color:#4d5085; line-height:1.8; white-space:pre-line;"></div>
         </div>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.1 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.2 | ota tools</div>
     </div>
 </div>
 
@@ -824,7 +823,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "4.1";
+const APP_VERSION = "4.2";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -851,20 +850,6 @@ async function ensureVersionOk() {
     return true;
 }
 
-// Safariのプライベートブラウズ等でindexedDBが使えないと、Firebase Authのログイン状態の
-// 保存処理がフリーズすることがある（index.htmlと同じ理由）。ログイン状態をページを
-// またいで覚えておく必要はないので、メモリ上だけに置く方式にしてindexedDBを使わないようにする。
-// 【大事な注意】ログイン状態の保存先は「そのタブを開いている間だけ覚えておく」方式（SESSION。sessionStorageを使い、
-// indexedDBは使わない）にする。以前は「まったく覚えない」方式（NONE）だったが、それだと入口の画面と部屋の画面で
-// 1回ずつ、読み込みなおすたびにもう1回、新しい匿名アカウントを作ることになる。Firebaseには
-// 「同じIPアドレスからの新しいアカウント作成は1時間に100件まで」という上限があり、学校は全員が同じIPアドレスに
-// なるので、40人のクラスだと1回入るだけで約80件になり、同じ時間に何回か使うと上限をこえて
-// 「部屋に接続できませんでした」になっていた。SESSIONなら1つのタブにつき1件ですむ。
-// sessionStorageが使えない環境では、今までどおりNONEにもどす。
-try {
-    firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION)
-        .catch(() => firebase.auth().setPersistence(firebase.auth.Auth.Persistence.NONE).catch(() => {}));
-} catch (e) {}
 
 // 通信が切れているあいだは、正解の判定や部屋を閉じる操作などがサーバーに
 // 届かず、画面が止まって見えることがある。".info/connected" はFirebaseが
@@ -940,37 +925,15 @@ function pickRandomColor(existingColors) {
     const pool = avail.length ? avail : palette;
     return pool[Math.floor(Math.random() * pool.length)];
 }
-// index.htmlの部屋作成・参加と同じく、サインインがエラーになったり応答が返って
-// こなかったりする場合に備えて、タイムアウトとエラー処理を必ず入れる。これが無いと、
-// 部屋の画面がずっと真っ白のまま止まって見えてしまう。
-// タイムアウトが短すぎると、スマホでほかのアプリ（LINEなど）に切り替えて部屋番号を
-// 伝えてからこの画面に戻ってきたときに、ちょうど再接続中で間に合わずタイムアウトして
-// しまうことがある。しかもホストの場合、この失敗できいちど画面を離れる（location.href）
-// ことで実際に接続が切れ、部屋の自動削除（onDisconnect）まで働いてしまっていた。
-// スマホの再接続には数秒〜十数秒かかることもあるため、余裕をもたせて長めにする。
-const authReady = new Promise((resolve, reject) => {
-    let settled = false;
-    const timeoutId = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error('サインインの応答がありませんでした（通信状態をご確認ください）'));
-    }, 30000);
-    firebase.auth().onAuthStateChanged(user => {
-        if (settled) return;
-        if (user) {
-            settled = true;
-            clearTimeout(timeoutId);
-            resolve(user);
-        } else {
-            firebase.auth().signInAnonymously().catch(err => {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timeoutId);
-                reject(err);
-            });
-        }
-    });
-});
+// 【大事な注意】このアプリは、Firebaseへのログイン（匿名サインイン）をしない。
+// 以前は画面を開くたびに匿名アカウントを作っていたが、Firebaseには「同じIPアドレスからの新しいアカウント作成は
+// 1時間に100件まで」という上限がある。学校は全員が同じIPアドレスになるので、40人のクラスで何度か入りなおすと
+// 上限をこえ、「部屋に接続できませんでした」になって入れなくなっていた。
+// ログインをやめたので、Realtime Databaseのルールは「ログインしていなくても読み書きできる」形
+// （auth != null ではなく true）にしてある。ルールを auth != null にもどすと、だれも入れなくなるので注意。
+// （もともと匿名ログインはだれでも自動でできたので、守りの強さはほとんど変わらない。）
+// authReady は、これまでのコード（authReady.then(...) / await authReady）をそのまま動かすために残してある。
+const authReady = Promise.resolve(null);
 authReady.catch(err => {
     console.error(err);
     alert('通信状態がよくないため、部屋に接続できませんでした。もう一度お試しください。\n(エラー: ' + (err && err.message ? err.message : err) + ')');
