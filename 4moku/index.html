@@ -34,6 +34,9 @@
         @supports (height: 100dvh) { :root { --app-h: 100dvh; } }
 
         html { background: #e2d7c7; }
+        /* 大きな画面（パソコンの全画面・電子黒板など）では、ボタンや文字を画面に合わせて大きくする。
+           ふつうのスマホ・タブレット・ノートパソコンでは 16px のまま */
+        html { font-size: clamp(16px, min(1.1vw, 1.9vh), 30px); }
 
         body {
             user-select: none;
@@ -64,6 +67,24 @@
         }
 
         /* ===== メインメニュー：木のおもちゃの世界観 ===== */
+        /* 決まった大きさ（縦長 24.4rem／横長 45rem）で組んで、画面に合わせて丸ごと拡大縮小する。
+           スマホでもパソコンの大きな画面でも、同じ見た目のまま画面いっぱいに出る */
+        #start-sizer { position: relative; flex-shrink: 0; }
+        #start-inner { width: 24.375rem; padding: 0.6rem 0; transform-origin: 0 0; }
+        #start-inner.is-wide { width: 45rem; }
+        .menu-title { font-size: 2.6rem; line-height: 1.1; }
+        .is-wide .menu-title { font-size: 3.1rem; }
+        .menu-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+        .is-wide .menu-grid { grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+        #start-inner .wood-plank { padding: 1.4rem 1.25rem 1.25rem; }
+        #start-inner.is-wide .wood-plank { padding: 2rem; }
+        /* 横向きスマホのように高さがとても低い画面では、説明文をはぶいて文字を大きく保つ */
+        #start-inner.is-short .wood-inset p, #start-inner.is-short .menu-sub { display: none; }
+        #start-inner.is-short .menu-logo { margin-bottom: 0.6rem; }
+        #start-inner.is-short .wood-plank { padding: 1.1rem 1.25rem; }
+        #start-inner.is-short .wood-tag { margin-top: 0.7rem; }
+        #start-inner.is-short .menu-credit { margin-top: 0.5rem; }
+
         .ico { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
         /* 木の板（木目つき）。木目はSVGノイズを薄く重ねている */
@@ -147,30 +168,15 @@
         .master-open .mo-name { color: #ffe9b0; font-size: 1rem; }
         .master-open .mo-win { color: #e8cfa5; font-size: 0.7rem; }
 
+        /* ルール画面：お手本の切り替えボタンと「ドラッグで回せます」が、せまい画面で折り返したり切れたりしないように */
+        #modal-how-to [id^="tab-demo-"] { white-space: nowrap; font-size: 0.7rem; }
+        #modal-how-to .demo-head { flex-wrap: wrap; row-gap: 0.25rem; }
+        @media (max-width: 359px) { #modal-how-to [id^="tab-demo-"] { font-size: 0.62rem; padding-left: 0; padding-right: 0; } }
+
         /* 難易度の札 */
         .level-chip .lv-name { font-size: 0.95rem; }
         .level-chip .lv-stars { letter-spacing: 0.1em; font-size: 0.72rem; line-height: 1; }
         .level-chip .lv-win { font-size: 0.7rem; }
-        @media (max-width: 359px) { .level-chip .lv-name { font-size: 0.8rem; } }
-        /* 横向きスマホなど、高さの低い画面では題字と余白をつめて1画面に近づける */
-        @media (max-height: 520px) {
-            #screen-start .title-bead { width: 2rem; height: 2rem; font-size: 1rem; }
-            #screen-start h1 { font-size: 1.6rem; }
-            #screen-start .menu-sub { display: none; }
-            #screen-start .menu-logo { margin-bottom: 0.6rem; }
-            #screen-start .wood-plank { padding: 0.9rem 1rem; }
-            #screen-start .wood-inset { padding: 0.7rem 0.9rem; gap: 0.4rem; }
-            #screen-start .wood-inset p { display: none; }
-            #screen-start .wood-tag { margin-top: 0.6rem; padding-top: 0.45rem; padding-bottom: 0.45rem; }
-            #screen-start .menu-credit { margin-top: 0.4rem; }
-            #screen-start { padding-top: 0.35rem; padding-bottom: 0.35rem; }
-            #screen-start > .relative { padding-top: 0; padding-bottom: 0; }
-            #screen-start .menu-logo { margin-bottom: 0.4rem; }
-            #screen-start .menu-logo > .inline-flex { margin-bottom: 0.1rem; }
-            #screen-start .level-chip { padding-top: 0.3rem; padding-bottom: 0.3rem; gap: 0.1rem; }
-            #screen-start .master-open { padding-top: 0.3rem; padding-bottom: 0.3rem; margin-top: 0; }
-            #screen-start .wood-btn-dark { padding-top: 0.5rem; padding-bottom: 0.5rem; }
-        }
 
         /* 木のおもちゃ箱のような質感 */
         .wood-box {
@@ -314,7 +320,7 @@
 
         /* 高さの低い画面（横向きスマホ）ではコンパクトに */
         @media (max-height: 520px) {
-            .victory-banner { padding: 0.4rem 0.8rem; top: 0.5rem; }
+            .victory-banner { padding: 0.4rem 0.8rem; top: 0.5rem; width: min(calc(100% - 22rem), 26rem); }
             .victory-coin { width: 2.6rem; height: 2.6rem; font-size: 1.2rem; }
             .victory-banner h2 { font-size: 1.15rem; }
             .victory-banner p { display: none; }
@@ -364,34 +370,36 @@
         <symbol id="i-shake" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4.5"/><circle cx="16" cy="12" r="4.5"/></symbol>
     </svg>
 
-    <div id="screen-start" class="absolute inset-0 z-20 flex flex-col items-center p-4 md:p-6 w-full h-full overflow-y-auto overflow-x-hidden">
+    <div id="screen-start" class="absolute inset-0 z-20 flex flex-col items-center w-full h-full overflow-y-auto overflow-x-hidden">
         <div class="absolute inset-0 bg-pattern pointer-events-none"></div>
         
-        <div class="relative z-10 w-full max-w-2xl flex flex-col items-center my-auto py-3 sm:py-6">
+        <!-- 中身は決まった大きさで組み、画面に合わせて丸ごと拡大縮小する（JSの fitStart） -->
+        <div id="start-sizer" class="z-10 my-auto">
+        <div id="start-inner" class="flex flex-col items-center">
             <!-- 木の球のロゴ -->
-            <div class="text-center mb-4 sm:mb-6 menu-logo">
+            <div class="text-center mb-5 menu-logo">
                 <div class="inline-flex items-end gap-1.5 mb-2" aria-hidden="true">
                     <div class="title-bead dark">立</div>
                     <div class="title-bead light" style="margin-bottom:4px">体</div>
                     <div class="title-bead dark">四</div>
                     <div class="title-bead light" style="margin-bottom:4px">目</div>
                 </div>
-                <h1 class="text-4xl md:text-5xl font-black text-[#4e2f1d] tracking-wide" style="text-shadow: 0 2px 0 rgba(255,255,255,0.7), 0 4px 10px rgba(94,61,38,0.2);">
+                <h1 class="menu-title font-black text-[#4e2f1d] tracking-wide" style="text-shadow: 0 2px 0 rgba(255,255,255,0.7), 0 4px 10px rgba(94,61,38,0.2);">
                     立体四目並べ
                 </h1>
-                <p class="menu-sub text-[#9a7a5a] font-bold mt-1.5 tracking-[0.3em] text-[10px] md:text-xs">WOODEN 3D CONNECT FOUR</p>
+                <p class="menu-sub text-[#9a7a5a] font-bold mt-1.5 tracking-[0.3em] text-[10px]">WOODEN 3D CONNECT FOUR</p>
             </div>
 
             <!-- 木の板メニュー -->
-            <div class="w-full wood-plank menu-rise p-5 pt-6 md:p-8">
+            <div class="w-full wood-plank menu-rise">
                 <span class="peg tl"></span><span class="peg tr"></span><span class="peg bl"></span><span class="peg br"></span>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
+                <div class="menu-grid">
                     
                     <!-- 2人対戦 (PvP) -->
                     <div class="wood-inset flex flex-col gap-3 p-4">
                         <div class="flex items-center gap-2.5">
                             <div class="bead-icon dark"><svg class="ico"><use href="#i-users"/></svg></div>
-                            <h2 class="text-base sm:text-lg font-black text-[#4e2f1d] leading-tight">ふたりで対戦</h2>
+                            <h2 class="text-lg font-black text-[#4e2f1d] leading-tight">ふたりで対戦</h2>
                         </div>
                         <p class="text-xs text-[#7c6351] leading-relaxed">1台を2人で使って、交代で球を落として勝負！</p>
                         
@@ -404,7 +412,7 @@
                     <div class="wood-inset flex flex-col gap-3 p-4">
                         <div class="flex items-center gap-2.5">
                             <div class="bead-icon light"><svg class="ico"><use href="#i-robot"/></svg></div>
-                            <h2 class="text-base sm:text-lg font-black text-[#4e2f1d] leading-tight">コンピューターと対戦</h2>
+                            <h2 class="text-lg font-black text-[#4e2f1d] leading-tight">コンピューターと対戦</h2>
                         </div>
                         <p class="text-xs text-[#7c6351] leading-relaxed">強さを選んでスタート。やさしいは、並べ方と止め方のお手本役です。</p>
                         
@@ -434,13 +442,14 @@
             </div>
 
             <!-- 遊び方（木の札） -->
-            <button onclick="toggleRules(true)" class="wood-tag menu-rise mt-5 font-bold text-xs sm:text-sm flex items-center gap-2 px-4 sm:px-5 py-2.5 leading-tight" style="animation-delay:0.4s">
+            <button onclick="toggleRules(true)" class="wood-tag menu-rise mt-5 font-bold text-sm flex items-center gap-2 px-5 py-2.5 leading-tight" style="animation-delay:0.4s">
                 <span class="hole"></span>
-                <svg class="ico text-base sm:text-lg"><use href="#i-cap"/></svg>
+                <svg class="ico text-lg"><use href="#i-cap"/></svg>
                 ルールと「勝ち方」を3Dで見る
             </button>
 
-            <p class="menu-credit mt-5 text-[10px] text-[#9a7a5a] tracking-wide">立体四目並べ ｜ ver1.0 ｜ ota tools × kita</p>
+            <p class="menu-credit mt-4 text-[10px] text-[#9a7a5a] tracking-wide">立体四目並べ ｜ ver1.0 ｜ ota tools × kita</p>
+        </div>
         </div>
     </div>
 
@@ -527,7 +536,7 @@
 
                 <!-- CG実演エリア -->
                 <div class="bg-[#f0e6d8]/50 border border-[#dfd3c3] p-3 rounded-2xl flex flex-col gap-3">
-                    <div class="flex items-center justify-between gap-2">
+                    <div class="demo-head flex items-center justify-between gap-2">
                         <span class="text-xs font-black text-[#5c3e2e] whitespace-nowrap"><svg class="ico text-amber-700 mr-1"><use href="#i-play"/></svg>3Dでお手本を見る</span>
                         <span class="text-[10px] text-amber-800 bg-[#faebd7] px-2 py-0.5 rounded font-bold whitespace-nowrap"><svg class="ico mr-1"><use href="#i-hand"/></svg>ドラッグで回せます</span>
                     </div>
@@ -556,7 +565,7 @@
                 </div>
 
                 <div class="text-[11px] sm:text-xs text-[#7c6351] bg-[#faebd7]/30 p-3 rounded-xl border border-dashed border-[#dfd3c3] leading-relaxed">
-                    <strong class="text-amber-900 block mb-1">💡 勝利のコツ：</strong>
+                    <strong class="text-amber-900 block mb-1"><svg class="ico mr-1"><use href="#i-bulb"/></svg>勝利のコツ：</strong>
                     立体四目は平面と違い、自分が置こうとするピンの「下の高さに十分コマがあるか」が大切です。相手の球を土台にして自分が4つ目を揃える「トラップ」を仕掛けましょう。
                 </div>
             </div>
@@ -771,6 +780,7 @@
             // 「最強」の帯：出る前は何も見せず、つよいに3回勝ったら突然あらわれる
             document.getElementById('master-open').classList.toggle('hidden', !isMasterUnlocked());
             document.getElementById('win-master').innerText = wins.pve.master;
+            if (typeof fitStart === 'function') fitStart();   // 「最強」が出ると高さが変わる
         }
 
         function startGame(mode, difficulty) {
@@ -791,6 +801,7 @@
             screenVictory.classList.add('hidden');
             clearConfetti();
             resetGame();
+            fitStart();
         }
 
         function init3D() {
@@ -2661,10 +2672,30 @@
         // =====================================================
 
         // 画面の高さを実測値で確定させる（iOSのツールバーで下が切れるのを防ぐ）
+        // スタート画面を、画面の大きさに合わせて丸ごと拡大縮小する
+        function fitStart() {
+            const sizer = document.getElementById('start-sizer');
+            const inner = document.getElementById('start-inner');
+            if (!sizer || !inner || screenStart.classList.contains('hidden')) return;
+            const vw = screenStart.clientWidth, vh = screenStart.clientHeight;
+            if (vw <= 0 || vh <= 0) return;
+            inner.classList.toggle('is-wide', vw / vh >= 1.15);       // 横長の画面は2列に並べる
+            inner.classList.toggle('is-short', vh < 480);
+            const w = inner.offsetWidth, h = inner.offsetHeight;        // transform は offset に影響しない
+            if (w <= 0 || h <= 0) return;
+            const fitW = (vw - 24) / w, fitH = (vh - 16) / h;
+            // 文字が小さくなりすぎないよう 0.75 倍までにとどめる（それでも入らない小さな画面だけ縦にスクロール）
+            const scale = Math.max(Math.min(fitW, fitH, 2.6), Math.min(0.75, (vw - 8) / w));
+            inner.style.transform = `scale(${scale})`;
+            sizer.style.width = `${Math.round(w * scale)}px`;
+            sizer.style.height = `${Math.round(h * scale)}px`;
+        }
+
         function setAppHeight() {
             const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
             if (h > 0) document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
             onWindowResize();
+            fitStart();
         }
         setAppHeight();
         ['resize', 'pageshow'].forEach(t => window.addEventListener(t, setAppHeight));

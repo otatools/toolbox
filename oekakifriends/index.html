@@ -404,6 +404,23 @@
             dbIsOffline = true;
             try { db.goOffline(); } catch (e) {}
         }
+        // サーバー（Firebase）と本当につながるまで待つ。つながらないまま読み書きを始めると、エラーにも成功にも
+        // ならず、ボタンを押したあと何も起きないまま止まってしまう（「入れない」のに理由が分からない）。
+        // 一定時間つながらなければ false を返し、呼び出し側で理由を知らせる。
+        // つながらない理由は2つありえる：(1) Wi-Fiなど通信そのものの不調、(2) Firebase無料プランの
+        // 「同時に100人まで」の上限にとどいていて、新しい人の接続が断られている。
+        const CONNECT_FAIL_MESSAGE = 'サーバーにつながりませんでした。\n\nこのアプリは、全体で同時に100人までしかつなげません。いま使っている人が多いか、通信が切れている可能性があります。\n少し待ってから、もう一度ためしてね。';
+        function waitForDbConnection(timeoutMs) {
+            timeoutMs = timeoutMs || 12000;
+            return new Promise(resolve => {
+                const ref = db.ref('.info/connected');
+                let done = false;
+                const finish = ok => { if (done) return; done = true; clearTimeout(timer); ref.off('value', onValue); resolve(ok); };
+                const onValue = snap => { if (snap.val() === true) finish(true); };
+                const timer = setTimeout(() => finish(false), timeoutMs);
+                ref.on('value', onValue);
+            });
+        }
         function ensureDbOnline() {
             if (!dbIsOffline) return;
             dbIsOffline = false;
@@ -577,6 +594,7 @@
             ensureDbOnline(); // しばらく放置されて接続が切れていた場合に備え、念のため先につなぎ直す
             try {
                 await authReady;
+                if (!(await waitForDbConnection())) { alert(CONNECT_FAIL_MESSAGE); btn.disabled = false; return; }
                 if (!(await ensureVersionOk())) { return; }
                 cleanupStaleFinishedRooms();
 
@@ -646,6 +664,7 @@
             let uid;
             try {
                 await authReady;
+                if (!(await waitForDbConnection())) { alert(CONNECT_FAIL_MESSAGE); btn.disabled = false; return; }
                 if (!(await ensureVersionOk())) { return; }
 
                 // 【通信量の注意】以前はここで部屋の情報を丸ごと読んでいた（参加者全員ぶん・出たお題の一覧なども
