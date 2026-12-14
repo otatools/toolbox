@@ -255,6 +255,9 @@
             width: 14px; height: 14px; border-radius: 50%;
             transition: background 0.3s ease;
         }
+        /* 文字なしのときは、しるしを少し大きくして丸い札にする */
+        #turn-pill.dot-only { padding: 0.3rem; }
+        #turn-pill.dot-only #turn-dot { width: 1.15rem; height: 1.15rem; }
         #turn-dot.dot-p1 { background: #3b2416; box-shadow: inset 0 1px 2px rgba(255,255,255,0.25); }
         #turn-dot.dot-p2 { background: #efd2ad; border: 1px solid #c9a26e; }
         #turn-dot.is-thinking { animation: turnDotPulse 1s ease-in-out infinite; }
@@ -448,7 +451,7 @@
                 ルールと「勝ち方」を3Dで見る
             </button>
 
-            <p class="menu-credit mt-4 text-[10px] text-[#9a7a5a] tracking-wide">立体四目並べ ｜ ver1.0 ｜ ota tools × kita</p>
+            <p class="menu-credit mt-4 text-[10px] text-[#9a7a5a] tracking-wide">立体四目並べ ｜ ver1.0 ｜ ota tools</p>
         </div>
         </div>
     </div>
@@ -474,10 +477,10 @@
             </button>
         </div>
 
-        <!-- 手番表示（小さな pill。コマの色のドット＋短い文字。AIの思考中はドットが明滅） -->
-        <div id="turn-pill" class="absolute top-2 sm:top-4 md:top-6 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-[#faf6f0]/90 px-3 py-1 rounded-full border border-[#d4c5b1] shadow flex items-center gap-1.5">
+        <!-- 手番表示（小さな pill。コマの色のドットだけ。AIの思考中はドットが明滅し「考え中…」と出る） -->
+        <div id="turn-pill" class="dot-only absolute top-2 sm:top-4 md:top-6 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-[#faf6f0]/90 px-3 py-1 rounded-full border border-[#d4c5b1] shadow flex items-center gap-1.5">
             <span id="turn-dot" class="dot-p1"></span>
-            <span id="turn-label" class="text-[11px] sm:text-xs font-bold text-[#3e2514] whitespace-nowrap">プレーヤー1の番</span>
+            <span id="turn-label" class="text-[11px] sm:text-xs font-bold text-[#3e2514] whitespace-nowrap hidden"></span>
         </div>
 
         <!-- 3D Canvas -->
@@ -1203,8 +1206,12 @@
             turnDot.classList.toggle('dot-p1', turn === 1);
             turnDot.classList.toggle('dot-p2', turn === 2);
             turnDot.classList.toggle('is-thinking', isAiTurn);
-            if (currentMode === 'pve') turnLabel.innerText = isAiTurn ? 'コンピューターが考え中…' : 'あなたの番';
-            else turnLabel.innerText = turn === 1 ? 'プレーヤー1の番' : 'プレーヤー2の番';
+            // だれの番かは球の色のしるしだけで伝える（文字は出さない）。
+            // コンピューターが考えている間だけ、待ち時間だと分かるよう「考え中…」と出す
+            const label = isAiTurn ? '考え中…' : '';
+            turnLabel.innerText = label;
+            turnLabel.classList.toggle('hidden', !label);
+            turnPill.classList.toggle('dot-only', !label);
         }
 
         function switchTurn() {
