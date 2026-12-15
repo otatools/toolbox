@@ -1654,7 +1654,6 @@ function placeholderSvg(st, form) {
   return `<svg viewBox="0 0 100 100" aria-hidden="true">${shadow}${body}</svg>`;
 }
 
-const missingImg = new Set();
 /**
  * lv 0 はたまご（たまるとひびが入る）。lv 1〜15 は images/course{コース}-{lv}.webp
  */
@@ -1662,9 +1661,9 @@ const imgOk = new Set();
 function preloadPets() {
   Object.keys(STAGES).forEach(k => { for (let l = 1; l <= MAX_LV; l++) {
     const src = `images/course${STAGES[k].lv}-${l}.webp`;
-    if (imgOk.has(src) || missingImg.has(src)) continue;
+    if (imgOk.has(src)) continue;
     const im = new Image(); im.decoding = 'async';
-    im.onload = () => imgOk.add(src); im.onerror = () => missingImg.add(src); im.src = src;
+    im.onload = () => imgOk.add(src); im.src = src;   // よみこめなくても 何もしない（見せるときに もう一度 よみにいく）
   } });
 }
 function makePet(el, stage, lv, crack) {
@@ -1672,14 +1671,19 @@ function makePet(el, stage, lv, crack) {
   el.classList.remove('has-img');
   if (lv <= 0) { el.innerHTML = placeholderSvg(st, crack ? 1 : 0); return; }
   const src = `images/course${st.lv}-${lv}.webp`;
-  const ph = () => placeholderSvg(st, lv >= 10 ? 4 : lv >= 4 ? 3 : 2);   // 画像が読めないときだけの仮の絵
-  if (missingImg.has(src)) { el.innerHTML = ph(); return; }
-  el.innerHTML = '';                      // 読み込み中は なにも出さない（へんな仮キャラを見せない）
+  // 仮の絵（にせものの キャラ）は ぜったいに 出さない。通信が よわくて よみこめないときは、
+  // 何も出さずに 少しずつ 間を あけて よみなおす（1・2・4・8・16秒後）
+  el.innerHTML = '';                      // 読み込み中は なにも出さない
   const img = new Image();
   img.alt = '';
   img.decoding = 'async';
+  let tries = 0;
   img.onload = () => { imgOk.add(src); if (img.parentNode === el) el.classList.add('has-img'); };
-  img.onerror = () => { missingImg.add(src); if (img.parentNode === el) { img.remove(); el.innerHTML = ph(); } };
+  img.onerror = () => {
+    if (tries >= 5 || img.parentNode !== el) return;
+    const wait = 1000 * Math.pow(2, tries++);
+    setTimeout(() => { if (img.parentNode === el) img.src = src + '?r=' + tries + '-' + Date.now(); }, wait);
+  };
   img.src = src;
   el.appendChild(img);
   if (img.complete && img.naturalWidth) el.classList.add('has-img');
