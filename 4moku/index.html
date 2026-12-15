@@ -13,6 +13,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>立体四目ならべ｜木製3Dボードゲーム - ota tools</title>
     <meta name="description" content="木のおもちゃのような3Dの立体四目ならべ。2人対戦と、3段階の強さのコンピューター対戦。スマホ・タブレット・パソコンで遊べる子ども向け教育ゲーム。">
+    <meta name="keywords" content="立体四目ならべ,立体四目,四目ならべ,3D,ボードゲーム,教育アプリ,学習アプリ,知育,知育アプリ,小学校,ota tools">
+    <meta name="author" content="太田圭一">
+    <link rel="canonical" href="https://otatools.github.io/toolbox/4moku/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="ota tools">
+    <meta property="og:title" content="立体四目ならべ｜木製3Dボードゲーム - ota tools">
+    <meta property="og:description" content="木のおもちゃのような3Dの立体四目ならべ。2人対戦と、強さを選べるコンピューター対戦。スマホ・タブレット・パソコンで遊べます。">
+    <meta property="og:url" content="https://otatools.github.io/toolbox/4moku/">
+    <meta name="twitter:card" content="summary">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "立体四目ならべ",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Web",
+      "inLanguage": "ja",
+      "url": "https://otatools.github.io/toolbox/4moku/",
+      "description": "木のおもちゃのような3Dの立体四目ならべ。2人対戦と、強さを選べるコンピューター対戦ができる、子ども向けの教育ボードゲーム。",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "JPY" },
+      "author": { "@type": "Person", "name": "太田圭一" },
+      "publisher": { "@type": "Organization", "name": "ota tools", "alternateName": ["おおたつーるず", "オオタツールズ"] }
+    }
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -31,6 +55,18 @@
 
         /* 画面の高さはJSが実測値で上書きする（iOSのツールバー対策） */
         :root { --app-h: 100vh; }
+        /* ホーム画面から開いたときや横向きのiPhoneで、切り欠き・ホームバーにボタンが重ならないようにする余白 */
+        :root {
+            --safe-t: env(safe-area-inset-top, 0px);
+            --safe-r: env(safe-area-inset-right, 0px);
+            --safe-b: env(safe-area-inset-bottom, 0px);
+            --safe-l: env(safe-area-inset-left, 0px);
+        }
+        #screen-start { padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); box-sizing: border-box; }
+        #hud-top { top: var(--safe-t); left: var(--safe-l); right: var(--safe-r); width: auto; }
+        #turn-pill { margin-top: var(--safe-t); }
+        #rules-content { max-height: calc(var(--app-h) - max(0.75rem, var(--safe-t)) - max(0.75rem, var(--safe-b)) - 0.25rem) !important; }
+        #modal-how-to { padding: max(0.75rem, var(--safe-t)) max(0.75rem, var(--safe-r)) max(0.75rem, var(--safe-b)) max(0.75rem, var(--safe-l)); }
         @supports (height: 100dvh) { :root { --app-h: 100dvh; } }
 
         html { background: #e2d7c7; }
@@ -84,6 +120,17 @@
         #start-inner.is-short .wood-plank { padding: 1.1rem 1.25rem; }
         #start-inner.is-short .wood-tag { margin-top: 0.7rem; }
         #start-inner.is-short .menu-credit { margin-top: 0.5rem; }
+        /* さらに低い画面（横向きスマホをSafariで開いたとき）は、木の球のロゴもはぶいて題字と板だけにする */
+        #start-inner.is-tiny .menu-logo > .inline-flex { display: none; }
+        #start-inner.is-tiny .menu-title { font-size: 2.2rem; }
+        #start-inner.is-tiny .menu-logo { margin-bottom: 0.4rem; }
+        #start-inner.is-tiny .wood-plank { padding: 0.8rem 1.1rem; }
+        #start-inner.is-tiny .wood-inset { padding: 0.7rem 0.9rem; gap: 0.5rem; }
+        #start-inner.is-tiny .wood-tag { margin-top: 0.5rem; }
+        #start-inner.is-tiny .menu-credit { margin-top: 0.35rem; }
+        /* 全体を縮めて表示したときも押しやすいよう、見た目はそのままで押せる範囲だけ広げる */
+        #start-inner .wood-tag::after, #start-inner .master-open::after { content: ""; position: absolute; inset: -8px -6px; }
+        #start-inner .master-open { position: relative; }
 
         .ico { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
@@ -267,8 +314,8 @@
 
         /* 勝利バナー：画面上部（目線の高さ）に出す明るい木のカード */
         .victory-banner {
-            position: absolute; left: 50%; top: 3.6rem;
-            width: min(calc(100% - 1.5rem), 30rem);
+            position: absolute; left: 50%; top: calc(3.6rem + var(--safe-t));
+            width: min(calc(100% - 1.5rem - var(--safe-l) - var(--safe-r)), 30rem);
             padding: 0.7rem 1rem;
             display: flex; align-items: center; gap: 0.8rem;
             border-radius: 1.4rem; overflow: hidden;
@@ -288,7 +335,9 @@
             to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
         }
         @keyframes bannerShine { from { left: -60%; } to { left: 130%; } }
-        @media (min-width: 768px) { .victory-banner { top: 1rem; } }
+        /* 「モード選択へ」ボタンと横に並べても重ならない広さのときだけ、カードをボタンと同じ高さに上げる */
+        @media (min-width: 1024px) { .victory-banner { top: calc(1rem + var(--safe-t)); } }
+        @media (min-width: 768px) and (max-width: 1023px) and (min-height: 521px) { .victory-banner { top: calc(5rem + var(--safe-t)); } }
 
         .victory-coin {
             width: 3.6rem; height: 3.6rem; flex-shrink: 0; border-radius: 50%;
@@ -305,13 +354,13 @@
 
         /* 勝利画面の操作ボタン：画面下の小さな2つだけ */
         .victory-actions {
-            position: absolute; left: 50%; bottom: 0.9rem; transform: translateX(-50%);
+            position: absolute; left: 50%; bottom: calc(0.9rem + var(--safe-b)); transform: translateX(-50%);
             display: flex; gap: 0.6rem; width: max-content; max-width: calc(100% - 1.5rem);
             animation: actionsRise 0.5s ease-out 0.35s both;
         }
         /* 薄くなった球を元に戻す／もう一度薄くするボタン（操作ボタンのすぐ上） */
         .victory-reveal {
-            position: absolute; left: 50%; bottom: 4.6rem; transform: translateX(-50%);
+            position: absolute; left: 50%; bottom: calc(4.6rem + var(--safe-b)); transform: translateX(-50%);
             animation: actionsRise 0.5s ease-out 0.45s both;
             background: rgba(255,250,240,0.96); color: #5c3c26; border: 2px solid #d9a441;
             border-radius: 999px; padding: 0.4rem 1rem; font-weight: 800; font-size: 0.8rem;
@@ -325,13 +374,20 @@
 
         /* 高さの低い画面（横向きスマホ）ではコンパクトに */
         @media (max-height: 520px) {
-            .victory-banner { padding: 0.4rem 0.8rem; top: 0.5rem; width: min(calc(100% - 22rem), 26rem); }
+            .victory-banner { padding: 0.4rem 0.8rem; top: calc(0.5rem + var(--safe-t)); width: min(calc(100% - 22rem - var(--safe-l) - var(--safe-r)), 26rem); }
             .victory-coin { width: 2.6rem; height: 2.6rem; font-size: 1.2rem; }
             .victory-banner h2 { font-size: 1.15rem; }
             .victory-banner p { display: none; }
-            .victory-actions { bottom: 0.5rem; }
-            .victory-reveal { bottom: 3.4rem; padding: 0.3rem 0.8rem; font-size: 0.72rem; }
+            .victory-actions { bottom: calc(0.5rem + var(--safe-b)); }
+            /* 高さが低いときは「はっきり見る」を左下に寄せて、盤に使える高さをかせぐ */
+            .victory-reveal { left: calc(0.75rem + var(--safe-l)); bottom: calc(0.6rem + var(--safe-b)); transform: none; animation: none; padding: 0.3rem 0.8rem; font-size: 0.72rem; }
+            .victory-reveal:active { transform: scale(0.97); }
+            #hud-top .hud-back-label { display: none; }
             .victory-actions button { padding: 0.5rem 1rem; font-size: 0.8rem; }
+        }
+        /* 高さが低く、幅もせまいときは、ボタンを右下に寄せて「はっきり見る」と重ならないようにする */
+        @media (max-height: 520px) and (max-width: 760px) {
+            .victory-actions { left: auto; right: calc(0.75rem + var(--safe-r)); transform: none; animation: none; }
         }
 
         /* 紙吹雪の落下CSSアニメーション */
@@ -452,7 +508,7 @@
                 ルールと「勝ち方」を3Dで見る
             </button>
 
-            <p class="menu-credit mt-4 text-[10px] text-[#9a7a5a] tracking-wide">立体四目ならべ ｜ ver1.0 ｜ ota tools</p>
+            <p class="menu-credit mt-4 text-[10px] text-[#9a7a5a] tracking-wide">立体四目ならべ ｜ ver.1.0 ｜ ota tools</p>
         </div>
         </div>
     </div>
@@ -464,12 +520,12 @@
     <div id="screen-game" class="hidden absolute inset-0 z-10 w-full h-full bg-gradient-to-br from-[#ede5da] to-[#d3c6b5]">
         
         <!-- トップHUD (戻る / ターン / ルール) -->
-        <div class="absolute top-0 left-0 w-full p-2 sm:p-4 md:p-6 flex justify-between items-start z-20 pointer-events-none">
+        <div id="hud-top" class="absolute top-0 left-0 w-full p-2 sm:p-4 md:p-6 flex justify-between items-start z-20 pointer-events-none">
             
             <!-- 戻るボタン -->
             <button onclick="returnToStart()" class="pointer-events-auto shrink-0 bg-[#faf6f0]/95 hover:bg-white text-[#4e2f1d] w-11 h-11 md:w-auto md:px-5 md:py-2 rounded-2xl border border-[#cbd3be]/50 transition flex justify-center items-center gap-2 shadow-lg font-bold text-sm">
                 <svg class="ico text-lg"><use href="#i-back"/></svg>
-                <span class="hidden md:inline">モード選択へ</span>
+                <span class="hud-back-label hidden md:inline">モード選択へ</span>
             </button>
 
             <!-- ルール確認ショートカット -->
@@ -1463,7 +1519,7 @@
             for (const x of [-3.2, 3.2]) for (const z of [-3.2, 3.2]) for (const y of [0, 5.6]) pts.push(new THREE.Vector3(x, y, z));
             const prev = viewScale;
             let target = 1;
-            for (let sc = 1; sc <= 1.45; sc += 0.02) {
+            for (let sc = 1; sc <= 2.2; sc += 0.02) {
                 viewScale = sc; updateCameraPosition(); camera.updateMatrixWorld();
                 let minY = 1e9, maxY = -1e9;
                 pts.forEach(v => { const q = v.clone().project(camera); const sy = (1 - q.y) / 2 * H; minY = Math.min(minY, sy); maxY = Math.max(maxY, sy); });
@@ -2684,10 +2740,14 @@
             const sizer = document.getElementById('start-sizer');
             const inner = document.getElementById('start-inner');
             if (!sizer || !inner || screenStart.classList.contains('hidden')) return;
-            const vw = screenStart.clientWidth, vh = screenStart.clientHeight;
+            // 使える広さ（切り欠き・ホームバーをよけた余白ぶんを引く）
+            const pad = getComputedStyle(screenStart);
+            const vw = screenStart.clientWidth - (parseFloat(pad.paddingLeft) || 0) - (parseFloat(pad.paddingRight) || 0);
+            const vh = screenStart.clientHeight - (parseFloat(pad.paddingTop) || 0) - (parseFloat(pad.paddingBottom) || 0);
             if (vw <= 0 || vh <= 0) return;
             inner.classList.toggle('is-wide', vw / vh >= 1.15);       // 横長の画面は2列に並べる
             inner.classList.toggle('is-short', vh < 480);
+            inner.classList.toggle('is-tiny', vh < 370);
             const w = inner.offsetWidth, h = inner.offsetHeight;        // transform は offset に影響しない
             if (w <= 0 || h <= 0) return;
             const fitW = (vw - 24) / w, fitH = (vh - 16) / h;
@@ -2739,6 +2799,55 @@
             window.visualViewport.addEventListener('scroll', resetZoomIfNeeded);
         }
         document.addEventListener('gestureend', () => setTimeout(resetZoomIfNeeded, 50), { passive: true });
+    </script>
+    <!-- 閲覧数カウント（ポータルの一覧と同じ番号） -->
+    <script type="module">
+        // アプリ固有のID
+        const THIS_APP_ID = "46";
+
+        const PORTAL_APP_ID = "otatoolssite-v1";
+        const firebaseConfig = {
+            apiKey: "AIzaSyB4fpt6ffIuTBDJo_9g37kYr6KOWNgIcEY",
+            authDomain: "otatoolssite.firebaseapp.com",
+            projectId: "otatoolssite",
+            storageBucket: "otatoolssite.firebasestorage.app",
+            messagingSenderId: "20522292752",
+            appId: "1:20522292752:web:22fba7fecb61736593dc95"
+        };
+
+        // 日本時間の「今日」（toISOString は世界標準時なので、朝9時まで前の日あつかいになってしまう）
+        const d = new Date();
+        const todayStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        const storageKey = `ota_visited_${THIS_APP_ID}`;
+
+        let counted = false;
+        try { counted = (localStorage.getItem(storageKey) === todayStr); } catch (e) {}
+
+        // 今日すでに数えた端末は、Firebaseを読みこまない（通信と読み取りを減らす）
+        if (!counted) countView();
+
+        async function countView() {
+            try {
+                const [{ initializeApp }, { getAuth, signInAnonymously }, { getFirestore, doc, setDoc, updateDoc, increment, getDoc }] = await Promise.all([
+                    import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+                    import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
+                    import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+                ]);
+                const app = initializeApp(firebaseConfig, "ota-views");   // ゲーム本体のFirebaseとまざらないよう名前をつける
+                const db = getFirestore(app);
+                await signInAnonymously(getAuth(app));
+                const docRef = doc(db, 'artifacts', PORTAL_APP_ID, 'public', 'data', 'app_views', THIS_APP_ID);
+                const docSnap = await getDoc(docRef);
+                if (docSnap.exists()) {
+                    await updateDoc(docRef, { count: increment(1) });
+                } else {
+                    await setDoc(docRef, { count: 1 });
+                }
+                try { localStorage.setItem(storageKey, todayStr); } catch (e) {}
+            } catch (e) {
+                console.error("閲覧数のカウントに失敗しました:", e);
+            }
+        }
     </script>
 </body>
 </html>

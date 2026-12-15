@@ -280,7 +280,7 @@
             <button class="btn btn-sub" onclick="backToSelect()">もどる</button>
         </div>
 
-        <div class="footer">お絵かきクイズ フレンズ | ver.4.3 | ota tools</div>
+        <div class="footer">お絵かきクイズ フレンズ | ver.4.4 | ota tools</div>
     </div>
 
     <script>
@@ -351,7 +351,7 @@
         // （ensureVersionOk参照）。すでにキャッシュされた古いページがそのまま動いていて、
         // 新しいバージョンの人と混ざって遊ぶと、部屋の中のデータの形が食いちがって
         // おかしな動きになることがあるのを防ぐため。
-        const APP_VERSION = "4.3";
+        const APP_VERSION = "4.4";
         function isVersionOlder(a, b) {
             const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
             const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -547,43 +547,9 @@
             if (el.value !== converted) el.value = converted;
         }
 
-        // 使われなくなった部屋の自動そうじ。
-        // 遊び終わった部屋や、ロビーのまま閉じられた部屋は、room.html側の切断時の自動削除（onDisconnect）で
-        // だいたい片づくが、ゲームの途中で全員がいなくなった部屋（授業の終わりにタブを閉じた場合など）は
-        // 残ってしまう。そこで「新しく部屋を作るたび」に、ついでのおまけ処理として、
-        //   ・作られてから2時間以上たっていて（1回の遊びが2時間をこえることはない）、
-        //   ・しかも、この20分のあいだ、だれの画面からも「まだ開いています」の合図（presence。room.htmlが
-        //     5分おきに書いている）が来ていない
-        // 部屋を、途中のものもふくめてまとめて消す（線のデータlive_draws・合図presenceもいっしょに）。
-        // 2つめの条件があるので、「同じ部屋でもう一度あそぶ」で長く使いつづけている部屋は、
-        // 2時間をこえていても消えない。
-        // 部屋を作るたびに毎回この掃除を待たせると「部屋を作る」ボタンの反応が遅くなるので、
-        // 結果を待たずに裏でこっそり実行する（失敗しても部屋作成そのものには影響させない）。
-        function cleanupStaleFinishedRooms() {
-            const STALE_AFTER_MS = 2 * 60 * 60 * 1000;   // 2時間
-            const ALIVE_WITHIN_MS = 20 * 60 * 1000;      // 20分
-            // 【通信量の注意】「作られてから2時間以上たった部屋」だけを、createdAtの古い順に最大50件だけ
-            // 取ってくる（ルール側に ".indexOn": ["createdAt"] を入れてあるので、サーバー側で絞りこまれる）。
-            // 全部屋を丸ごとダウンロードする形にしてはいけない。
-            db.ref('casual_rooms').orderByChild('createdAt').endAt(Date.now() - STALE_AFTER_MS).limitToFirst(50).once('value')
-                .then(snap => {
-                    const now = Date.now();
-                    snap.forEach(child => {
-                        const room = child.val();
-                        const roomId = child.key;
-                        if (!(room && room.createdAt && (now - room.createdAt) > STALE_AFTER_MS)) return;
-                        db.ref(`presence/${roomId}`).once('value').then(psnap => {
-                            const pres = psnap.val() || {};
-                            const alive = Object.keys(pres).some(uid => typeof pres[uid] === 'number' && (Date.now() - pres[uid]) < ALIVE_WITHIN_MS);
-                            if (alive) return; // まだだれかが開いている部屋にはさわらない
-                            db.ref(`casual_rooms/${roomId}`).remove().catch(() => {});
-                            db.ref(`live_draws/${roomId}`).remove().catch(() => {});
-                            db.ref(`presence/${roomId}`).remove().catch(() => {});
-                        }).catch(() => {});
-                    });
-                })
-                .catch(() => {}); // うまくいかなくても部屋作成には影響させない
-        }
+        // （使われなくなった部屋の自動そうじは、room.html側でホストがロビーにいる間に行う。以前はここ＝部屋を作る
+        //   ボタンを押したときに始めていたが、すぐに部屋の画面へ移動するので、そうじが終わる前に打ち切られて、
+        //   実際にはほとんど消えていなかった。）
 
         async function createRoom() {
             const name = getPlayerName();
@@ -596,7 +562,6 @@
                 await authReady;
                 if (!(await waitForDbConnection())) { alert(CONNECT_FAIL_MESSAGE); btn.disabled = false; return; }
                 if (!(await ensureVersionOk())) { return; }
-                cleanupStaleFinishedRooms();
 
                 const uid = makeUid(name);
                 const roomPayload = {
