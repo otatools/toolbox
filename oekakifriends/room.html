@@ -322,6 +322,10 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #odaiGhost:empty { display: none; padding: 0; border: none; }
 #hintDisplay { position: fixed; top: 55px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; z-index: 3000; background: rgba(255,255,255,0.92); padding: 5px 15px; border-radius: 20px; min-height: 30px; box-shadow: 0 4px 16px rgba(60,50,120,0.15); }
 #changeOdaiBtn { position: fixed; top: 55px; right: 12px; z-index: 3200; padding: 8px 16px; border-radius: 20px; background: #7c6bff; color: #fff; font-weight: 700; font-size: 13px; border: 2px solid #fff; box-shadow: 0 4px 14px rgba(60,50,120,0.25); }
+/* パソコンなど横に広い画面では、上のバーの残り秒数のすぐ右に出す（右側の「正解した人」の一覧と重ならない場所）。 */
+@media (min-width: 901px) {
+    #changeOdaiBtn { position: absolute; top: 50%; left: calc(50% + 52px); right: auto; transform: translateY(-50%); padding: 5px 14px; white-space: nowrap; box-shadow: 0 2px 8px rgba(60,50,120,0.2); }
+}
 #hintLabel { font-weight: 700; font-size: 18px; color: #ff8a3d; margin-right: 5px; }
 .hint-dot { width: 18px; height: 18px; border: 2px solid #a9adda; border-radius: 50%; background: rgba(60,50,120,0.06); }
 .hint-dot.small { width: 12px; height: 12px; }
@@ -368,6 +372,25 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
    古いものが上・新しいものが下の順でならべる。消えたら下のものが上へつまる。
    どちらもpointer-events:noneなので、キーボードの「決定」などを押す邪魔にならない。 */
 :root { --side-w: 150px; }
+/* ===== 正解した人の一覧（パソコンなど横に広い画面・対戦で2人以上が正解できる部屋だけ） =====
+   画面の右側に、そのお題のあいだずっと出しておく。左側は、まちがえた答えのふきだしの場所。
+   pointer-events:noneなので、下にあるボタンを押す邪魔にならない。 */
+.correct-panel { position: fixed; top: 66px; right: 10px; width: 230px; box-sizing: border-box; z-index: 5200; pointer-events: none; background: rgba(255,255,255,0.94); border: 3px solid #ffcc00; border-radius: 16px; padding: 8px 10px 10px; box-shadow: 0 4px 14px rgba(60,50,120,0.18); }
+.cp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-weight: 800; font-size: 14px; color: #2c2a4a; white-space: nowrap; }
+.cp-num { font-size: 24px; font-weight: 900; color: #ff8a3d; margin-right: 2px; }
+.cp-left { margin-top: 2px; font-size: 13px; font-weight: 700; color: #6b6f93; white-space: nowrap; }
+.cp-left b { font-size: 17px; font-weight: 900; color: #29b36b; margin: 0 2px; }
+.cp-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; max-height: max(56px, calc(100vh - 400px)); overflow: hidden; }
+.cp-list:empty { display: none; }
+.cp-chip { box-sizing: border-box; max-width: 100%; background: #ffffff; border: 2px solid #ccc; border-radius: 12px; padding: 2px 9px; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-chip.pop { animation: cpPop 0.4s ease; }
+@keyframes cpPop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+/* 絵の右側のあきがせまい画面（横幅のせまいパソコン・タブレットなど）では、名前の一覧は出さず、
+   人数だけの小さな表示にする（絵にかぶる部分を小さくするため）。 */
+.correct-panel.compact { width: auto; padding: 4px 12px 6px; }
+.correct-panel.compact .cp-list { display: none; }
+.correct-panel.compact .cp-head { justify-content: flex-start; }
+@media (max-width: 900px) { .correct-panel { display: none !important; } }
 .bubble-stack { position: fixed; top: 66px; z-index: 5200; display: flex; flex-direction: column; gap: 6px; width: 230px; pointer-events: none; }
 .bubble-stack.left { left: calc(var(--side-w, 150px) + 8px); align-items: flex-start; }
 .bubble-stack.right { right: calc(var(--side-w, 150px) + 8px); align-items: flex-end; }
@@ -567,12 +590,14 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
                 </div>
 
                 <div class="field" id="allowChangeField">
-                    <div class="field-label">お題をチェンジできる？</div>
-                    <div class="choice-group" id="allowChangeGroup">
-                        <button type="button" class="choice-btn" data-value="1">できる</button>
-                        <button type="button" class="choice-btn" data-value="0">できない</button>
+                    <!-- 0＝できない、1〜5＝その回数まで、6＝なんどでも（描く人が、1回の番のあいだに変えられる回数） -->
+                    <div class="field-label">お題チェンジの回数（1回の番で）</div>
+                    <div class="stepper">
+                        <button type="button" class="stepper-btn" onclick="stepSetting('changeLimitIn', -1, 0, 6)">－</button>
+                        <div class="stepper-value is-text" id="changeLimitInDisplay">なんどでも</div>
+                        <button type="button" class="stepper-btn" onclick="stepSetting('changeLimitIn', 1, 0, 6)">＋</button>
                     </div>
-                    <input type="hidden" id="allowChangeSel" value="1">
+                    <input type="hidden" id="changeLimitIn" value="6">
                 </div>
 
                 <div class="field" id="allowTypingField">
@@ -637,7 +662,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
             <div id="guestSettingsPreview" style="margin-top:10px; font-size:14px; color:#4d5085; line-height:1.8; white-space:pre-line;"></div>
         </div>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.4 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.5 | ota tools</div>
     </div>
 </div>
 
@@ -651,13 +676,14 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
             <div id="drawerDisplay"><span style="white-space:nowrap;">描いている人:</span> <span id="drawerNameSpan">---</span></div>
         </div>
         <div id="limitTimer" style="display:none;"></div>
+        <!-- お題チェンジのボタン。横に広い画面では、残り秒数のすぐ右に出す（CSS）。 -->
+    <button id="changeOdaiBtn" onclick="changeOdai()" style="display:none;" aria-label="お題をチェンジ"><svg viewBox="0 0 24 24" width="15" height="15" style="vertical-align:-2px; margin-right:3px;"><path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M20 4v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="changeOdaiBtnLabel">お題をチェンジ</span></button>
         <div id="infoBarRight">
             <div id="gameEndTimer" style="display:none;"></div>
             <div id="scoreArea"><span id="myScoreDisplay"></span></div>
         </div>
     </div>
     <div id="hintDisplay" style="display:none;"></div>
-    <button id="changeOdaiBtn" onclick="changeOdai()" style="display:none;" aria-label="お題をチェンジ"><svg viewBox="0 0 24 24" width="15" height="15" style="vertical-align:-2px; margin-right:3px;"><path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M20 4v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>お題をチェンジ</button>
     <div id="judgeEffect"></div>
     <div id="wrongGuessBubble"></div>
     <div id="oshiiBubble"></div>
@@ -667,6 +693,11 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
     <div class="player-sidebar right" id="sidebarRight"></div>
     <div class="bubble-stack left" id="bubbleStackLeft"></div>
     <div class="bubble-stack right" id="bubbleStackRight"></div>
+    <div class="correct-panel" id="correctPanel" style="display:none;">
+        <div class="cp-head"><span>正解した人</span><span><span class="cp-num" id="cpNow">0</span>人</span></div>
+        <div class="cp-left" id="cpLeft"></div>
+        <div class="cp-list" id="cpList"></div>
+    </div>
     <div id="stage">
         <div id="canvasBox">
             <canvas id="canvas"></canvas>
@@ -830,7 +861,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "4.4";
+const APP_VERSION = "4.5";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -973,6 +1004,8 @@ function updateGameEndTimerText() {
     const el = document.getElementById('gameEndTimer');
     if (!el || !currentGameEndAt) return;
     const remaining = Math.max(0, Math.ceil((currentGameEndAt - Date.now()) / 1000));
+    // 対戦では、時間がきても今のお題は最後まで続くので、0:00のままにせず「さいごのお題」と出す
+    if (remaining <= 0 && roomSettings && roomSettings.gameMode === 'competitive') { el.textContent = '⏳さいごのお題'; return; }
     const mm = Math.floor(remaining / 60), ss = remaining % 60;
     // 「終了まで」の文字をつけると狭い画面で点数表示と幅を取り合って省略されやすいので、
     // 短く「残り」だけにしておく（色と砂時計のアイコンで、問題ごとの赤いタイマーとは区別できる）。
@@ -1815,12 +1848,49 @@ function updateViewerImage() {
 
 // 描いている人が「このお題はむずかしい」と思ったときに、べつのお題に変えられる機能。
 // ホストがロビーで「できる」に設定したときだけボタンが出る。
+// お題チェンジの回数（部屋の設定 roomSettings.changeLimit。0や未設定＝なんどでも）。
+// 描いている人が、1回の番のあいだに使った回数を数える。画面を更新しても消えないように、端末にも覚えておく。
+let changeUsedCount = 0;
+try {
+    const saved = JSON.parse(sessionStorage.getItem('friends_changeUsed') || 'null');
+    if (saved && saved.room === myRoom) changeUsedCount = saved.n || 0;
+} catch (e) {}
+function setChangeUsed(n) {
+    changeUsedCount = n;
+    try { sessionStorage.setItem('friends_changeUsed', JSON.stringify({ room: myRoom, n: n })); } catch (e) {}
+}
+function changeLimitValue() { return (roomSettings && parseInt(roomSettings.changeLimit)) || 0; }
+function changeRemaining() { const lim = changeLimitValue(); return lim ? Math.max(0, lim - changeUsedCount) : Infinity; }
+function updateChangeOdaiBtn() {
+    const btn = document.getElementById('changeOdaiBtn');
+    if (!btn) return;
+    const left = changeRemaining();
+    // 回数を使いきったら、ボタンを消す。だれかが正解したあとも、もうチェンジできないので消す。
+    btn.style.display = (isDrawer && currentIsPlaying && roomSettings.allowChangeOdai && left > 0 && !someoneCorrectNow()) ? 'block' : 'none';
+    const label = document.getElementById('changeOdaiBtnLabel');
+    if (label) label.innerText = changeLimitValue() ? `お題をチェンジ（あと${left}回）` : 'お題をチェンジ';
+}
+// いまのお題で、もう正解した人がいるか（いるなら、お題チェンジはできない。正解した人の点数や正解が、なかったことになってしまうため）
+function someoneCorrectNow() {
+    const st = (latestRoomData && latestRoomData.state) || {};
+    if ((st.correctCount || 0) > 0) return true;
+    return Object.keys(usersData || {}).some(uid => usersData[uid] && usersData[uid].isCorrect);
+}
+let changeOdaiBusy = false;
 async function changeOdai() {
     if (!isDrawer || !currentIsPlaying) return;
+    if (!roomSettings.allowChangeOdai || changeRemaining() <= 0 || changeOdaiBusy || someoneCorrectNow()) return;
     if (!confirm('べつのお題にする？')) return;
+    changeOdaiBusy = true;
+    try { await changeOdaiNow(); } finally { changeOdaiBusy = false; updateChangeOdaiBtn(); }
+}
+async function changeOdaiNow() {
+    if (!isDrawer || !currentIsPlaying) return;
     const snap = await db.ref(`casual_rooms/${myRoom}`).once('value');
     const data = snap.val();
     if (!data) return;
+    // 確認のあいだにだれかが正解していたら、チェンジしない（最新の部屋の情報で、もう一度たしかめる）
+    if (((data.state || {}).correctCount || 0) > 0 || Object.keys(data.users || {}).some(uid => data.users[uid] && data.users[uid].isCorrect)) return;
     const difficulty = (data.settings || {}).difficulty || 'かんたん';
     const usedWords = { ...(data.usedWords || {}) };
     const currentWord = (data.state || {}).correctAnswer;
@@ -1839,6 +1909,7 @@ async function changeOdai() {
     // 見ている人の画面の絵も、いっしょに白紙にもどす（線の情報の中に「ぜんぶ消す」を入れて送る）
     liveSegBuffer.push({ t: 'clearall', g: strokeGen });
     await db.ref(`casual_rooms/${myRoom}`).update(updates);
+    setChangeUsed(changeUsedCount + 1);
     // 「お題チェンジ！」を自分（描いている人）の名前タグから伝える。
     // また、お題が変わったので、それまでの「回数を使いきった」記録は役目を終えたことにする。
     // これらは、部屋の情報（casual_rooms）ではなく、小さな別の場所（live_draws/ev）に置く。
@@ -1850,6 +1921,14 @@ async function changeOdai() {
 // 「何人まで正解できる？」は対戦のときだけ意味がある。ただし協力のときに設定そのものを隠すと、
 // 対戦⇔協力を切りかえるたびに設定の箱の高さが変わり、画面全体の大きさまで変わって見えてしまう。
 // そこで場所はそのまま残し、協力のときは「うすくして押せない」状態にするだけにする。
+// 「お題チェンジの回数」の設定値（0＝できない、1〜5＝回数、6＝なんどでも）を、部屋の設定の形にする。
+// allowChangeOdai（できるかどうか）と、changeLimit（1回の番で何回まで。0＝なんどでも）の2つ。
+const CHANGE_UNLIMITED = 6;
+function readChangeSetting() {
+    const raw = parseInt(document.getElementById('changeLimitIn').value);
+    const v = isNaN(raw) ? CHANGE_UNLIMITED : raw;
+    return { allowChangeOdai: v > 0, changeLimit: (v >= CHANGE_UNLIMITED) ? 0 : v };
+}
 function onModeChange() {
     const f = document.getElementById('winnerLimitField');
     if (f) f.classList.toggle('is-disabled', document.getElementById('modeSel').value !== 'competitive');
@@ -1881,7 +1960,8 @@ function broadcastPendingSettings() {
         endType: document.getElementById('endTypeSel').value,
         roundsPerPerson: parseInt(document.getElementById('roundsIn').value) || 1,
         timeLimitMinutes: parseInt(document.getElementById('timeLimitIn').value) || 5,
-        allowChangeOdai: document.getElementById('allowChangeSel').value === '1',
+        allowChangeOdai: readChangeSetting().allowChangeOdai,
+        changeLimit: readChangeSetting().changeLimit,
         allowTyping: document.getElementById('allowTypingSel').value === '1',
         answerLimit: parseInt(document.getElementById('answerLimitIn').value) || 0,
         winnerLimit: parseInt(document.getElementById('winnerLimitIn').value) || 1
@@ -1895,7 +1975,8 @@ async function hostStartGame() {
     const endType = document.getElementById('endTypeSel').value; // "rounds" | "time"
     const roundsPerPerson = parseInt(document.getElementById('roundsIn').value) || 1;
     const timeLimitMinutes = parseInt(document.getElementById('timeLimitIn').value) || 5;
-    const allowChangeOdai = document.getElementById('allowChangeSel').value === '1';
+    const allowChangeOdai = readChangeSetting().allowChangeOdai;
+    const changeLimit = readChangeSetting().changeLimit;
     const allowTyping = document.getElementById('allowTypingSel').value === '1';
     const answerLimit = parseInt(document.getElementById('answerLimitIn').value) || 0;
     const winnerLimit = parseInt(document.getElementById('winnerLimitIn').value) || 1;
@@ -1906,20 +1987,27 @@ async function hostStartGame() {
         alert('このタブは別の画面でホストとして使われているようです。ホストの画面を1つにしぼってからやり直してください。');
         return;
     }
-    const uids = Object.keys(data.users || {});
+    data.users = data.users || {};
+    // 名前のない参加情報は、参加者に数えない（下で消す）
+    const ghostUids = Object.keys(data.users).filter(uid => !(data.users[uid] && data.users[uid].name));
+    const uids = Object.keys(data.users).filter(uid => data.users[uid] && data.users[uid].name);
     if (uids.length < 2) { alert('2人以上あつまってからはじめてね'); return; }
     // 念のための最終チェック：2人ちょうどなら対戦は成立しないので、画面上のボタンを
     // 塞み忘れていた・タイミングがずれていた等があっても、ここで確実に協力にする
     if (uids.length === 2 && gameMode === 'competitive') gameMode = 'coop';
 
-    const turnOrder = shuffleArray(uids);
+    // 描く順番：まずまぜてから、この部屋で描いた回数（drawCounts）が少ない人を前にする。
+    // 「同じ部屋でもう一度あそぶ」をしたときに、前に描けなかった子から順番がまわる。
+    // 回数が同じ人どうしは、まぜた順のまま（毎回ちがう順番になる）。
+    const drawCounts = data.drawCounts || {};
+    const turnOrder = shuffleArray(uids).sort((a, b) => (drawCounts[a] || 0) - (drawCounts[b] || 0));
     const gameEndAt = (endType === "time") ? (Date.now() + timeLimitMinutes * 60000) : 0;
     const firstWord = pickWord(difficulty, {});
     const firstDrawer = turnOrder[0];
     trackWordShown(firstWord);
 
     const updates = {
-        settings: { difficulty: difficulty, roundsPerPerson: roundsPerPerson, gameMode: gameMode, endType: endType, timeLimitMinutes: timeLimitMinutes, allowChangeOdai: allowChangeOdai, allowTyping: allowTyping, answerLimit: answerLimit, winnerLimit: winnerLimit },
+        settings: { difficulty: difficulty, roundsPerPerson: roundsPerPerson, gameMode: gameMode, endType: endType, timeLimitMinutes: timeLimitMinutes, allowChangeOdai: allowChangeOdai, changeLimit: changeLimit, allowTyping: allowTyping, answerLimit: answerLimit, winnerLimit: winnerLimit },
         turnOrder: turnOrder,
         usedWords: { [firstWord]: true },
         // turnIndexは「いまturnOrderの何番目の人が描いているか」を覚えておく場所。
@@ -1944,6 +2032,9 @@ async function hostStartGame() {
             updates[`users/${uid}/roundsRemaining`] = (uid === firstDrawer) ? (roundsPerPerson - 1) : roundsPerPerson;
         });
     }
+    ghostUids.forEach(uid => { updates[`users/${uid}`] = null; });
+    // 描いた回数は、ホストしか読まない場所に書く（ほかの端末には送られないので、通信量はふえない）
+    updates[`drawCounts/${firstDrawer}`] = firebase.database.ServerValue.increment(1);
     await db.ref(`casual_rooms/${myRoom}`).update(updates);
     hostRunCountdown();
 }
@@ -1998,7 +2089,11 @@ function hostRunRoundTimer(roundEndAt) {
         // 「時間で終了」のゲーム全体の制限時間がきたら、そのお題のカウントダウンが
         // まだ残っていても、そこで区切って終わらせる（roomSettings/currentGameEndAtは
         // 全クライアント共通のリスナーで常に最新に保たれているグローバル変数）。
-        const gameTimeUp = roomSettings.endType === 'time' && currentGameEndAt && Date.now() >= currentGameEndAt;
+        // ただし対戦のときは、とちゅうで切らない。はじまったお題は最後（そのお題の制限時間）まで続け、
+        // そのお題が終わったところでゲーム終了にする（最後のお題が数秒で打ち切られると、もり上がらないため）。
+        // 終了の判定は、次のラウンドへ進むとき（hostAdvanceRound）に今までどおり行われる。
+        const cutAtGameEnd = roomSettings.gameMode !== 'competitive';
+        const gameTimeUp = cutAtGameEnd && roomSettings.endType === 'time' && currentGameEndAt && Date.now() >= currentGameEndAt;
         const remaining = Math.max(0, Math.ceil((roundEndAt - Date.now()) / 1000));
         if (gameTimeUp || remaining <= 0) {
             clearInterval(hostTimerInterval);
@@ -2087,7 +2182,8 @@ async function hostAdvanceRound() {
     // 次の描き手に選ばれてしまうと、だれも描けないままそのラウンドが丸ごと時間切れに
     // なってしまうため。roundsRemainingは減らさないので、回線が戻ればまた順番が
     // まわってくる（連絡が取れないまま何ラウンドも損をし続けることはない）。
-    const isConnected = uid => !users[uid] || users[uid].connected !== false;
+    // 部屋から出た人・名前のない参加情報も飛ばす（選ぶと、だれも描かないラウンドになり、名前が「???」と出る）。
+    const isConnected = uid => !!(users[uid] && users[uid].name) && users[uid].connected !== false;
 
     if (endType === "rounds") {
         // turnOrderを最大1周ぶんだけたどって、まだ残り回数(roundsRemaining)が
@@ -2131,6 +2227,7 @@ async function hostAdvanceRound() {
     resetUpdates['progress/roundNumber'] = nextRoundNumber;
     resetUpdates['progress/turnIndex'] = nextTurnIndex;
     resetUpdates['usedWords/' + nextWord] = true;
+    resetUpdates[`drawCounts/${nextDrawer}`] = firebase.database.ServerValue.increment(1);
     if (endType === "rounds") {
         resetUpdates[`users/${nextDrawer}/roundsRemaining`] = ((users[nextDrawer] && users[nextDrawer].roundsRemaining) || 0) - 1;
     }
@@ -2160,6 +2257,8 @@ async function hostPlayAgain() {
     if (!data) return; // 部屋がすでに消えている
     const updates = {};
     Object.keys(data.users || {}).forEach(uid => {
+        // 名前のない参加情報は、ここで消す
+        if (!(data.users[uid] && data.users[uid].name)) { updates[`users/${uid}`] = null; return; }
         updates[`users/${uid}/score`] = 0;
         updates[`users/${uid}/isCorrect`] = false;
         updates[`users/${uid}/image`] = "";
@@ -2279,12 +2378,13 @@ function renderLobby(data) {
 }
 
 // 参加者にまだ色がついていない場合（古いセッションなど）だけ、使われていない色を割りあてる
-let colorAssignAttempted = false;
+// （通信が切れて席を作り直したときは色が消えているので、少し間をあけて、もう一度つけられるようにしてある）
+let colorAssignAt = 0;
 function ensureMyColor(users) {
-    if (colorAssignAttempted) return;
     if (!users[myUid]) return; // 自分の参加情報がまだ（または既に）無いなら、色だけの空の情報を作らない
     if (users[myUid] && users[myUid].color) return;
-    colorAssignAttempted = true;
+    if (Date.now() - colorAssignAt < 5000) return;
+    colorAssignAt = Date.now();
     const taken = Object.entries(users).filter(([uid]) => uid !== myUid).map(([, u]) => u.color).filter(Boolean);
     const color = pickRandomColor(taken);
     db.ref(`casual_rooms/${myRoom}/users/${myUid}/color`).set(color);
@@ -2435,7 +2535,7 @@ function renderGuestSettingsPreview(ps) {
     if (!ps) { el.textContent = ''; return; }
     const modeLabel = ps.gameMode === 'coop' ? '協力' : '対戦';
     const endLabel = ps.endType === 'time' ? `制限時間 ${ps.timeLimitMinutes || 5}分` : `ひとり ${ps.roundsPerPerson || 1}回`;
-    const changeLabel = ps.allowChangeOdai ? 'お題チェンジ：できる' : 'お題チェンジ：できない';
+    const changeLabel = !ps.allowChangeOdai ? 'お題チェンジ：できない' : (ps.changeLimit ? `お題チェンジ：1回の番で${ps.changeLimit}回まで` : 'お題チェンジ：なんどでも');
     const limitLabel = ps.answerLimit ? `答える回数制限：${ps.answerLimit}回まで` : '答える回数制限：なし';
     const typingLabel = ps.allowTyping ? 'タイピング入力：する' : 'タイピング入力：しない';
     // 協力のときも行数を変えない（行が増えたりへったりすると、画面の大きさが変わって見えるため）
@@ -2487,7 +2587,11 @@ function subscribeRoomData(onData) {
         const data = {};
         ROOM_VALUE_KEYS.forEach(k => { if (parts[k] !== null && parts[k] !== undefined) data[k] = parts[k]; });
         if (Object.keys(stateObj).length > 0) data.state = { ...stateObj };
-        if (Object.keys(users).length > 0) data.users = { ...users };
+        // 名前のない参加情報（通信が切れて席が消えたあとに、接続の印だけが書きこまれて残ったもの）は、
+        // 「いない人」としてあつかう。そのまま出すと、名前が「undefined」や「???」と表示されてしまう。
+        const namedUsers = {};
+        Object.keys(users).forEach(uid => { if (users[uid] && users[uid].name) namedUsers[uid] = users[uid]; });
+        if (Object.keys(namedUsers).length > 0) data.users = namedUsers;
         onData(Object.keys(data).length > 0 ? data : null);
     }
     function schedule() {
@@ -2530,6 +2634,63 @@ function hostCheckAllOutOfTries() {
     hostFinishRound();
 }
 let crowdedMode = false;
+let stackOneSide = false; // ふきだし置き場を左だけにしているか（右側が「正解した人」の一覧のとき）
+function isMultiWinnerRoom() {
+    return roomSettings.gameMode === 'competitive' && (parseInt(roomSettings.winnerLimit) || 1) > 1;
+}
+// 「正解した人」の一覧（画面の右側）。そのお題で正解した人を、正解した順にならべ、
+// 「いま何人正解したか」「あと何人正解できるか」も出す。お題が変わるまで出したままにする。
+// 一覧の横幅は、絵の右側のあきに合わせる（絵にかぶらないように）。あきがせまいときは、人数だけの小さな表示にする。
+function layoutCorrectPanel() {
+    const el = document.getElementById('correctPanel');
+    const box = document.getElementById('canvasBox');
+    if (!el || !box || el.style.display === 'none') return;
+    const r = box.getBoundingClientRect();
+    if (!r.width) return;
+    const room = window.innerWidth - r.right - 18; // 絵の右はしから画面の右はしまでのあき（すき間をのぞく）
+    const compact = room < 150;
+    el.classList.toggle('compact', compact);
+    el.style.width = compact ? '' : Math.min(230, Math.floor(room)) + 'px';
+}
+window.addEventListener('resize', () => { setTimeout(layoutCorrectPanel, 250); });
+let correctPanelKey = null;
+let correctPanelShown = {};
+function updateCorrectPanel(data, state) {
+    const el = document.getElementById('correctPanel');
+    if (!el) return;
+    const show = isMultiWinnerRoom() && state.phase === "playing";
+    el.style.display = show ? 'block' : 'none';
+    if (!show) { correctPanelKey = null; correctPanelShown = {}; return; }
+    requestAnimationFrame(layoutCorrectPanel);
+    const winners = Object.keys(usersData).filter(uid => usersData[uid] && usersData[uid].isCorrect)
+        .sort((a, b) => (usersData[a].answerOrder || 0) - (usersData[b].answerOrder || 0));
+    const need = winnersNeeded(data);
+    const key = winners.map(uid => uid + ':' + usersData[uid].name + ':' + (usersData[uid].color || '')).join(',') + '|' + need;
+    if (key === correctPanelKey) return;
+    correctPanelKey = key;
+    document.getElementById('cpNow').innerText = winners.length;
+    const leftEl = document.getElementById('cpLeft');
+    leftEl.innerHTML = '';
+    leftEl.appendChild(document.createTextNode('あと'));
+    const b = document.createElement('b');
+    b.innerText = Math.max(0, need - winners.length);
+    leftEl.appendChild(b);
+    leftEl.appendChild(document.createTextNode('人 正解できるよ'));
+    const list = document.getElementById('cpList');
+    list.innerHTML = '';
+    const shownNow = {};
+    winners.forEach(uid => {
+        const u = usersData[uid];
+        const chip = document.createElement('div');
+        chip.className = 'cp-chip' + (correctPanelShown[uid] ? '' : ' pop');
+        chip.style.borderColor = u.color || '#ccc';
+        chip.style.color = u.color || '#2c2a4a';
+        chip.innerText = u.name;
+        list.appendChild(chip);
+        shownNow[uid] = true;
+    });
+    correctPanelShown = shownNow;
+}
 let crowdedSide = {}; // 名前タグを出さないとき、ふきだしを左右どちらの置き場に出すか（uid -> 'Left'/'Right'）
 let lastSidebarData = null;
 function renderPlayerSidebar(data) {
@@ -2538,11 +2699,16 @@ function renderPlayerSidebar(data) {
     const n = uids.length;
     const capacity = computeSidebarCapacity();
     let mode = 'single', perSide = n;
+    // 対戦で2人以上が正解できる部屋では、右側は「正解した人」の一覧の場所にする。
+    // 名前タグ・まちがえた答えのふきだしは左側だけに出す（左1列に入りきらない人数なら、名前タグは出さない）。
+    const rightReserved = isMultiWinnerRoom();
     if (n > capacity) {
         perSide = Math.ceil(n / 2);
-        mode = (perSide > capacity) ? 'crowded' : 'split';
+        mode = (rightReserved || perSide > capacity) ? 'crowded' : 'split';
     }
-    const key = uids.join(",") + "|" + mode + "|" + capacity;
+    if (rightReserved) perSide = n; // ふきだし置き場も左だけを使う
+    stackOneSide = rightReserved;
+    const key = uids.join(",") + "|" + mode + "|" + capacity + "|" + (rightReserved ? 1 : 0);
     const left = document.getElementById('sidebarLeft');
     const right = document.getElementById('sidebarRight');
     if (key !== lastSidebarKey) {
@@ -2633,13 +2799,18 @@ function updateModeAvailability(userCount) {
 function stepSetting(id, delta, min, max) {
     const hidden = document.getElementById(id);
     const display = document.getElementById(id + 'Display');
-    let v = (parseInt(hidden.value) || min) + delta;
+    const cur = parseInt(hidden.value);
+    let v = (isNaN(cur) ? min : cur) + delta;
     v = Math.max(min, Math.min(max, v));
     hidden.value = v;
     if (display) {
-        const isNone = (id === 'answerLimitIn' && v === 0); // 回数制限は0＝なし（数字より小さめ・細めの文字で出す）
-        display.innerText = isNone ? 'なし' : v;
-        display.classList.toggle('is-text', isNone);
+        // 数字ではない値は、数字より小さめ・細めの文字で出す（回数制限は0＝なし。お題チェンジは0＝できない、6＝なんどでも）
+        let text = null;
+        if (id === 'answerLimitIn' && v === 0) text = 'なし';
+        if (id === 'changeLimitIn' && v === 0) text = 'できない';
+        if (id === 'changeLimitIn' && v >= CHANGE_UNLIMITED) text = 'なんどでも';
+        display.innerText = (text !== null) ? text : v;
+        display.classList.toggle('is-text', text !== null);
     }
     hidden.dispatchEvent(new Event('change'));
 }
@@ -2659,11 +2830,10 @@ window.onload = () => {
     initChoiceGroup('difficultyGroup', 'difficultySel', (typeof DIFFICULTY_LEVELS !== 'undefined' && DIFFICULTY_LEVELS[0]) || 'かんたん');
     initChoiceGroup('modeGroup', 'modeSel', 'competitive');
     initChoiceGroup('endTypeGroup', 'endTypeSel', 'rounds');
-    initChoiceGroup('allowChangeGroup', 'allowChangeSel', '1');
     initChoiceGroup('allowTypingGroup', 'allowTypingSel', '0');
 
     // ホストが設定をかえたら、他の端末にもすぐ伝わるようにする
-    ['difficultySel', 'modeSel', 'roundsIn', 'timeLimitIn', 'allowChangeSel', 'allowTypingSel', 'answerLimitIn', 'winnerLimitIn'].forEach(id => {
+    ['difficultySel', 'modeSel', 'roundsIn', 'timeLimitIn', 'changeLimitIn', 'allowTypingSel', 'answerLimitIn', 'winnerLimitIn'].forEach(id => {
         document.getElementById(id).addEventListener('change', broadcastPendingSettings);
     });
     document.getElementById('endTypeSel').addEventListener('change', onEndTypeChange);
@@ -2708,7 +2878,11 @@ authReady.then(async () => {
     db.ref('.info/connected').on('value', csnap => {
         if (csnap.val() === true) {
             const connRef = db.ref(`casual_rooms/${myRoom}/users/${myUid}/connected`);
-            connRef.set(true);
+            // 名前もいっしょに書く。ロビーで通信が切れると自分の席がいったん消えるので、
+            // 接続の印だけを書くと「名前のない席」ができてしまう（名前が「undefined」「???」と出る原因）。
+            // 席が残っていれば名前は同じなので、何も変わらない。
+            if (myName) db.ref(`casual_rooms/${myRoom}/users/${myUid}`).update({ name: myName, connected: true });
+            else connRef.set(true);
             connRef.onDisconnect().set(false);
 
             sendHeartbeat();
@@ -2878,6 +3052,7 @@ authReady.then(async () => {
         // 「もう今回は正解ずみ」フラグを、サーバー側の実際の状態と常に合わせておく
         // （次のラウンドでisCorrectがリセットされたら、こちらも自動で戻る）。
         myAnswerConfirmed = !!(usersData[myUid] && usersData[myUid].isCorrect);
+        updateCorrectPanel(data, state);
         // ゲーム中の画面の上（部屋番号のとなり）に、いまつながっている人数を出す
         document.getElementById('roomCodeBadgeCount').innerText = Object.values(usersData).filter(u => u && u.connected !== false).length;
 
@@ -3176,7 +3351,9 @@ authReady.then(async () => {
         // 「おしい！」ボタンは#drawTools（描いている人のツール一式）の中に置いてあるので、
         // drawTools自体の表示・非表示（isDrawer && currentIsPlayingで切り替え）に
         // そのままついてくる。答えを入力する人ではなく、絵を描いている人だけに見える。
-        document.getElementById('changeOdaiBtn').style.display = (isDrawer && currentIsPlaying && roomSettings.allowChangeOdai) ? 'block' : 'none';
+        // 新しいラウンドがはじまったら（カウントダウン）、お題チェンジを使った回数を0にもどす
+        if (state.phase === "countdown" && changeUsedCount !== 0) setChangeUsed(0);
+        updateChangeOdaiBtn();
 
         updateViewerImage();
 
@@ -3755,6 +3932,7 @@ const GUESS_BUBBLE_DISPLAY_MS = 8000;
 // 同じ人のふきだしは、新しいものが来たら古いものと入れかえる（数が増えすぎないように）。
 // 同時に出す数にも上限があり、超えたら一番古いものから消す（ぱっぱと変わりすぎないように）。
 const STACK_MAX_VISIBLE = 5;
+const STACK_MAX_VISIBLE_ONE_SIDE = 8;
 const STACK_DISPLAY_MS = 5000; // 人数が多いときは、8秒より短めにして入れかわりを早める
 function removeStackBubble(el, animate) {
     if (!el || !el.parentNode) return;
@@ -3805,7 +3983,9 @@ function pushStackBubble(uid, text, borderColor, textColor, ms) {
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
     // 上限をこえたら、いちばん古いものから消す
     const active = [...stack.children].filter(c => !c._leaving);
-    for (let i = 0; i < active.length - STACK_MAX_VISIBLE; i++) fadeAndRemoveStackBubble(active[i]);
+    // 左だけに出しているときは、そのぶん多めに出す
+    const maxVisible = stackOneSide ? STACK_MAX_VISIBLE_ONE_SIDE : STACK_MAX_VISIBLE;
+    for (let i = 0; i < active.length - maxVisible; i++) fadeAndRemoveStackBubble(active[i]);
     el._timer = setTimeout(() => fadeAndRemoveStackBubble(el), Math.min(ms, STACK_DISPLAY_MS));
 }
 // 名前タグから出すふきだし（#tagBubble-{uid}）の色を、種類ごとに指定する
@@ -3879,6 +4059,8 @@ let correctBubbleHideTimer = null;
 function showCorrectBubble(uid, name) {
     const color = (usersData[uid] && usersData[uid].color) || '#3ed6c6';
     const tagBubble = document.getElementById(`tagBubble-${uid}`);
+    // 横に広い画面では、右側の「正解した人」の一覧に名前がふえるので、ふきだしは出さない
+    if (wideScreenQuery.matches && isMultiWinnerRoom()) return;
     if (wideScreenQuery.matches && crowdedMode) {
         pushStackBubble(uid, '正解！', color, color, GUESS_BUBBLE_DISPLAY_MS);
         return;
