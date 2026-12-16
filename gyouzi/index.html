@@ -65,7 +65,8 @@
         .opt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 40px; }
         .optname { font-weight: 700; min-width: 7em; }
         .opt label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; }
-        .opt input { width: 20px; height: 20px; margin: 0; }
+        .opt input[type=radio] { width: 20px; height: 20px; margin: 0; }
+        .opt input.txt { font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
         .opts .note { margin: 4px 0 0; }
         .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
         .tabs button { padding: 6px 12px; min-height: 40px; background: #fff; color: var(--blue-d); border-color: var(--line); font-weight: 600; }
@@ -136,12 +137,20 @@
                 <label><input type="radio" name="digit" value="han"> 半角（1・2）</label>
             </div>
             <p id="optEx" class="note"></p>
+            <div class="opt"><span class="optname">年度（西暦）</span>
+                <label><input id="fy" class="txt" type="number" inputmode="numeric" min="2000" max="2100" step="1" style="width:6.5em"> 年度</label>
+                <span id="fyEx" class="note" style="margin:0"></span>
+            </div>
+            <div class="opt"><span class="optname">カテゴリ</span>
+                <label><input id="cat" class="txt" type="text" maxlength="30" style="width:12em"></label>
+            </div>
         </div>
 
         <details style="margin-top:12px">
             <summary>Excelからコピーして貼りつける</summary>
             <p class="note">Excelで「日・曜・学校行事」の3列をえらんでコピーし、下に貼りつけます。</p>
             <textarea id="paste" placeholder="ここに貼りつけ"></textarea>
+            <p class="note" style="margin:0 0 10px"><label>何月の表ですか　<input id="pasteMonth" class="txt" type="number" inputmode="numeric" min="1" max="12" step="1" style="width:5em;font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> 月</label></p>
             <button id="pasteGo" type="button">貼りつけた表から作る</button>
         </details>
 
@@ -153,6 +162,7 @@
                 <li>「④～⑥」は（４～６年）、「：5年」「3年社会見学」のような書き方も学年にそろえます。</li>
                 <li>「全体練習②」のように回数をあらわす丸数字は、そのまま残します。</li>
                 <li>「AM：」「PM：」で始まる行は、分けたあとも頭に「AM：」「PM：」を付けます。</li>
+                <li>Excelで保存すると、1行目が見出し（更新キー・日付・開始時刻・日付・終了・終了時刻・カテゴリ・件名・場所・内容）の形になります。日付は「2026/04/01」の形で、4月から12月はその年度の年、1月から3月は次の年になります。</li>
                 <li>うまく分けられなかったところは、下の表で文字を直したり、行を足したり消したりできます。</li>
             </ul>
         </details>
@@ -172,7 +182,7 @@
         </table>
     </section>
 
-    <footer>行事リストメーカー ｜ ver1.1 ｜ ota tools × kita</footer>
+    <footer>行事リストメーカー ｜ ver1.2 ｜ ota tools × kita</footer>
 </div>
 <div id="toast"></div>
 
@@ -185,11 +195,13 @@
 
 /* ---------- 行事を分ける ---------- */
 var CIRC = '①②③④⑤⑥', ZEN = '０１２３４５６７８９';
-var opts = { suffix: 'nen', digit: 'zen' };
+var opts = { suffix: 'nen', digit: 'zen', cat: '学校行事' };
+var fy = (function () { var d = new Date(); return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; })();
 try {
     var saved = JSON.parse(localStorage.getItem('gyoujiList.opts') || '{}') || {};
     if (saved.suffix === 'nen' || saved.suffix === 'nensei') opts.suffix = saved.suffix;
     if (saved.digit === 'zen' || saved.digit === 'han') opts.digit = saved.digit;
+    if (typeof saved.cat === 'string') opts.cat = saved.cat;
 } catch (e) {}
 function saveOpts() { try { localStorage.setItem('gyoujiList.opts', JSON.stringify(opts)); } catch (e) {} }
 var KEEP = ['', '', '', '', '', ''];
@@ -303,7 +315,14 @@ function monthFromGrid(grid, fallbackName, loose) {
         } else if (started && dv !== '') break;
     }
     if (!src.length) return null;
-    return { name: name, src: src, rows: buildRows(src) };
+    var fyFound = null;
+    for (var y = 0; y < Math.min(grid.length, 4) && !fyFound; y++) {
+        var line = (grid[y] || []).map(function (v) { return toHalf(v == null ? '' : v); }).join(' ');
+        var ym = line.match(/令和\s*(\d{1,2}|元)\s*年/);
+        if (ym) fyFound = 2018 + (ym[1] === '元' ? 1 : Number(ym[1]));
+        else if ((ym = line.match(/(20\d\d)\s*年/))) fyFound = Number(ym[1]);
+    }
+    return { name: name, src: src, rows: buildRows(src), fy: fyFound };
 }
 function buildRows(src) {
     var rows = [];
@@ -450,17 +469,25 @@ function sheetName(name, used) {
     while (used[n]) n = base + '(' + (i++) + ')';
     used[n] = true; return n;
 }
+var HEAD = ['更新キー', '日付', '開始時刻', '日付・終了', '終了時刻', 'カテゴリ', '件名', '場所', '内容'];
+function monthNum(name) { var mm = String(name).match(/^(\d{1,2})月$/); return mm ? Number(mm[1]) : null; }
+function ymd(mon, day) {
+    var y = mon >= 4 ? fy : fy + 1;
+    return { y: y, m: mon, d: day, text: y + '/' + ('0' + mon).slice(-2) + '/' + ('0' + day).slice(-2),
+             serial: Math.round(Date.UTC(y, mon - 1, day) / 86400000) + 25569 };
+}
 function buildXlsx(months) {
     var H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
     var ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-    // 2か月以上あるときは、いちばん左に「通年」のシートを作る（月・日・曜・行事）
+    months = months.map(function (m) {
+        var mon = monthNum(m.name);
+        return { name: m.name, rows: m.rows.map(function (r) { return { date: ymd(mon, Number(r.d)), t: r.t }; }) };
+    });
+    // 2か月以上あるときは、いちばん左に「通年」のシートを作る
     if (months.length > 1) {
         var all = [];
-        months.forEach(function (m) {
-            var mm = String(m.name).match(/^(\d{1,2})月$/);
-            m.rows.forEach(function (r) { all.push({ m: mm ? Number(mm[1]) : m.name, d: r.d, w: r.w, t: r.t }); });
-        });
-        months = [{ name: '通年', rows: all, year: true }].concat(months);
+        months.forEach(function (m) { all = all.concat(m.rows); });
+        months = [{ name: '通年', rows: all }].concat(months);
     }
     var used = {}, names = months.map(function (m) { return sheetName(m.name, used); });
     var files = [];
@@ -472,19 +499,17 @@ function buildXlsx(months) {
     files.push({ name: 'xl/_rels/workbook.xml.rels', text: H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         months.map(function (_, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
         '<Relationship Id="rId' + (months.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' });
-    files.push({ name: 'xl/styles.xml', text: H + '<styleSheet xmlns="' + ns + '"><fonts count="1"><font><sz val="11"/><name val="ＭＳ Ｐゴシック"/><family val="3"/><charset val="128"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
+    // s="1" が日付（yyyy/mm/dd）
+    files.push({ name: 'xl/styles.xml', text: H + '<styleSheet xmlns="' + ns + '"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy/mm/dd"/></numFmts><fonts count="1"><font><sz val="11"/><name val="ＭＳ Ｐゴシック"/><family val="3"/><charset val="128"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
+    var str = function (ref, v) { return v === '' ? '' : '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>'; };
     months.forEach(function (m, i) {
-        var L = m.year ? ['B', 'C', 'D'] : ['A', 'B', 'C'];
-        var str = function (ref, v) { return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>'; };
-        var body = m.rows.map(function (r, k) {
-            var n = k + 1, head = '';
-            if (m.year) head = (typeof r.m === 'number') ? '<c r="A' + n + '"><v>' + r.m + '</v></c>' : str('A' + n, r.m);
-            return '<row r="' + n + '">' + head + '<c r="' + L[0] + n + '"><v>' + Number(r.d) + '</v></c>' + str(L[1] + n, r.w) + str(L[2] + n, r.t) + '</row>';
+        var body = '<row r="1">' + HEAD.map(function (h, c) { return str('ABCDEFGHI'[c] + '1', h); }).join('') + '</row>';
+        body += m.rows.map(function (r, k) {
+            var n = k + 2, dt = '<v>' + r.date.serial + '</v></c>';
+            return '<row r="' + n + '"><c r="B' + n + '" s="1">' + dt + '<c r="D' + n + '" s="1">' + dt + str('F' + n, opts.cat) + str('G' + n, r.t) + '</row>';
         }).join('');
-        var cols = m.year
-            ? '<col min="1" max="3" width="6" customWidth="1"/><col min="4" max="4" width="60" customWidth="1"/>'
-            : '<col min="1" max="2" width="6" customWidth="1"/><col min="3" max="3" width="60" customWidth="1"/>';
-        files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: H + '<worksheet xmlns="' + ns + '"><cols>' + cols + '</cols><sheetData>' + body + '</sheetData></worksheet>' });
+        var cols = [10, 13, 10, 13, 10, 12, 56, 10, 10].map(function (w, c) { return '<col min="' + (c + 1) + '" max="' + (c + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('');
+        files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: H + '<worksheet xmlns="' + ns + '"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + cols + '</cols><sheetData>' + body + '</sheetData></worksheet>' });
     });
     return zipStore(files);
 }
@@ -553,6 +578,7 @@ async function loadFile(file) {
         sheets.forEach(function (s) { var m = monthFromGrid(s.grid, s.name, false); if (m) list.push(m); });
         if (!list.length) { showErr('「学校行事」の列がある表を見つけられませんでした。見出しに「日」「曜」「学校行事」があるか確かめてください。'); return; }
         months = list; cur = 0; baseName = file.name.replace(/\.[^.]+$/, '');
+        var f0 = list.filter(function (m) { return m.fy; })[0]; if (f0) fy = f0.fy; syncOpts(false);
         render();
         toast(list.length + 'か月ぶんを読みこみました');
     } catch (e) {
@@ -565,7 +591,13 @@ function loadPaste() {
     var grid = parseTsv($('paste').value);
     var m = monthFromGrid(grid, '貼りつけ', true);
     if (!m) { showErr('貼りつけた表から日にちを見つけられませんでした。「日・曜・学校行事」の3列をコピーしてください。'); return; }
-    months = [m]; cur = 0; baseName = '学校行事';
+    var pm = parseInt($('pasteMonth').value, 10);
+    if (monthNum(m.name) === null) {
+        if (!(pm >= 1 && pm <= 12)) { showErr('日付を作るために、何月の表かを数字で入れてください。'); return; }
+        m.name = pm + '月';
+    }
+    if (m.fy) fy = m.fy;
+    months = [m]; cur = 0; baseName = '学校行事'; syncOpts(false);
     render();
     toast('貼りつけた表から作りました');
 }
@@ -586,6 +618,9 @@ function syncOpts(fromUser) {
     $('optEx').textContent = '例：' + ['①', '③④', '①②⑥', '①②③'].map(function (c) {
         return c + ' → ' + gradeLabel(c.split('').map(function (x) { return CIRC.indexOf(x) + 1; }));
     }).join('　');
+    if (document.activeElement !== $('fy')) $('fy').value = fy;
+    if (document.activeElement !== $('cat')) $('cat').value = opts.cat;
+    $('fyEx').textContent = '4月1日 → ' + ymd(4, 1).text + '　1月8日 → ' + ymd(1, 8).text;
     if (fromUser) {
         saveOpts();
         months.forEach(function (m) { m.rows.forEach(function (r) { r.t = relabel(r.t); }); });
@@ -596,6 +631,12 @@ function syncOpts(fromUser) {
 Array.prototype.forEach.call(document.querySelectorAll('.opts input[type=radio]'), function (r) {
     r.addEventListener('change', function () { if (r.checked) { opts[r.name] = r.value; syncOpts(true); } });
 });
+$('fy').addEventListener('input', function () {
+    var v = parseInt($('fy').value, 10);
+    if (v >= 2000 && v <= 2100) { fy = v; syncOpts(false); }
+});
+$('fy').addEventListener('blur', function () { $('fy').value = fy; });
+$('cat').addEventListener('input', function () { opts.cat = $('cat').value.replace(/^[\s\u3000]+|[\s\u3000]+$/g, ''); saveOpts(); });
 syncOpts(false);
 
 var drop = $('drop'), fileInput = $('file');
@@ -614,8 +655,12 @@ $('reset').addEventListener('click', function () {
 });
 $('copy').addEventListener('click', function () {
     var m = months[cur]; if (!m) return;
-    var text = cleanRows(m).map(function (r) { return [r.d, cellTsv(r.w), cellTsv(r.t)].join('\t'); }).join('\n');
-    copyText(text).then(function () { toast('コピーしました。Excelに貼りつけられます'); }, function () { toast('コピーできませんでした'); });
+    var mon = monthNum(m.name);
+    var text = cleanRows(m).map(function (r) {
+        var dt = ymd(mon, Number(r.d)).text;
+        return ['', dt, '', dt, '', cellTsv(opts.cat), cellTsv(r.t), '', ''].join('\t');
+    }).join('\n');
+    copyText(text).then(function () { toast('コピーしました。ひな形の2行目から貼りつけられます'); }, function () { toast('コピーできませんでした'); });
 });
 $('save').addEventListener('click', function () {
     if (!months.length) return;
