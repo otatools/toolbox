@@ -541,7 +541,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 
 <!-- 通信が切れているときに出すお知らせ。ゲーム中に画面が止まって見える原因が
      通信状態にあることに気づけるようにする（どの画面の上にも出す）。 -->
-<div id="connBanner">🔌 通信が切れています…つながるのを待っています</div>
+<div id="connBanner">通信が切れています…つながるのを待っています</div>
 
 <!-- ロビー画面 -->
 <div id="lobbyScreen">
@@ -906,7 +906,8 @@ db.ref('.info/connected').on('value', snap => {
     if (!banner) return;
     clearTimeout(connBannerShowTimer);
     if (isFirebaseOnline) {
-        banner.style.display = 'none';
+        // 「絵がとどいていません」のお知らせを出しているあいだは、消さない（checkUnackedSegPushesが消す）
+        if (!drawNotDeliveredShown) banner.style.display = 'none';
     } else {
         connBannerShowTimer = setTimeout(() => { banner.style.display = 'block'; }, 4000);
     }
@@ -1821,8 +1822,56 @@ function flushLiveSegments() {
         const list = packSegs(raw.filter(isSendableSeg));
         if (!list.length) return;
         // （受け取る側が使っていなかった uid と ts は、全員に配るだけ無駄なので送らない）
-        db.ref(`live_draws/${myRoom}/segs`).push(buildSegBatchPayload(currentProgressRoundNumber, liveSeq, list)).catch(() => {});
+        const sentAt = Date.now();
+        const done = () => { const i = unackedSegPushes.indexOf(sentAt); if (i >= 0) unackedSegPushes.splice(i, 1); checkUnackedSegPushes(); };
+        unackedSegPushes.push(sentAt);
+        db.ref(`live_draws/${myRoom}/segs`).push(buildSegBatchPayload(currentProgressRoundNumber, liveSeq, list)).then(done, done);
+        if (!unackedSegTimer) unackedSegTimer = setInterval(checkUnackedSegPushes, 1000);
     } catch (e) { console.warn('線を送れませんでした', e); }
+}
+// ===== 送った線が、サーバーに届いているかの見はり（描く人の端末だけ） =====
+// Wi-Fiが「つながっているように見えるのに、じつは何も流れていない」状態になることがある
+// （教室でたくさんの端末が同じWi-Fiを使うときに起きやすい）。この状態だと、Firebaseが切断に気づくまで
+// 1分近くかかることがあり、そのあいだ「描いているのに、だれにも絵が出ない」ままになる。
+// そこで、送った線に対する「届いたよ」の返事が来ているかを見はり、
+//   ・4秒たっても返事がない → 描いている人の画面に、お知らせを出す
+//   ・8秒たっても返事がない → 通信をいったん切って、つなぎ直す（送れていない線は、つながったら自動で送られる）
+// を行う。つなぎ直しは、むやみにくり返さないよう、30秒に1回までにしている。
+let unackedSegPushes = [];   // まだ返事が来ていない送信の、送った時刻
+let unackedSegTimer = null;
+let lastForcedReconnectAt = 0;
+let drawNotDeliveredShown = false;
+const CONN_BANNER_DEFAULT_TEXT = '通信が切れています…つながるのを待っています';
+const DRAW_NOT_DELIVERED_TEXT = '絵がみんなにとどいていません…通信をつなぎ直しています';
+function setConnBannerText(text) {
+    const banner = document.getElementById('connBanner');
+    if (banner && banner.dataset.msg !== text) { banner.dataset.msg = text; banner.innerText = text; }
+}
+function checkUnackedSegPushes() {
+    const banner = document.getElementById('connBanner');
+    const oldest = unackedSegPushes.length ? unackedSegPushes[0] : 0;
+    const waited = oldest ? Date.now() - oldest : 0;
+    // 自分の番が終わったら、古い送信のことは気にしない
+    const myTurn = isDrawer && currentPhase === 'playing';
+    if (!myTurn) unackedSegPushes = [];
+    if (!unackedSegPushes.length) {
+        if (unackedSegTimer) { clearInterval(unackedSegTimer); unackedSegTimer = null; }
+        if (drawNotDeliveredShown) {
+            drawNotDeliveredShown = false;
+            setConnBannerText(CONN_BANNER_DEFAULT_TEXT);
+            if (banner && isFirebaseOnline) banner.style.display = 'none';
+        }
+        return;
+    }
+    if (waited > 4000 && !drawNotDeliveredShown) {
+        drawNotDeliveredShown = true;
+        setConnBannerText(DRAW_NOT_DELIVERED_TEXT);
+        if (banner) banner.style.display = 'block';
+    }
+    if (waited > 8000 && isFirebaseOnline && Date.now() - lastForcedReconnectAt > 30000) {
+        lastForcedReconnectAt = Date.now();
+        try { db.goOffline(); setTimeout(() => { try { db.goOnline(); } catch (e) {} }, 300); } catch (e) {}
+    }
 }
 // 送ってよい線かどうか（数字のところが、ちゃんとした数字になっているか）
 function isSendableSeg(sg) {
