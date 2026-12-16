@@ -1052,41 +1052,77 @@ window.__traffic = () => {
 // そうじが終わる前に打ち切られ、実際にはほとんど消えていなかった（1000件以上たまった）。
 // 【通信量の注意】「作られてから2時間以上たった部屋」だけを、createdAtの古い順に1回50件ずつ取ってくる
 // （ルール側に ".indexOn": ["createdAt"] があるので、サーバー側で絞りこまれる）。全部屋を丸ごと読んではいけない。
-// 50件ぜんぶが古い部屋だったときは、まだ残っているので、少し間をあけてもう1回（最大4回＝200件まで）。
+// いっぱいまで取れたときは、まだ残っているので、少し間をあけてもう1回（最大6回まで）。
+// 【のこりかすの注意】部屋が消えたあとに、参加していた端末の「切断したら connected を false にする」予約や、
+// つなぎ直しの書きこみが実行されると、「users/〇〇/connected だけ」の、部屋とは言えないのこりかすができる
+// （createdAt も state も無い）。createdAtの古い順に取ってくると、createdAtの無いのこりかすが先頭にならぶので、
+// 以前は「先頭50件がぜんぶのこりかす → どれも消す対象ではない → そこで終わり」となり、本当に古い部屋まで
+// たどりつけず、何も消えていなかった（のこりかすが約450件たまった）。
+// そこで、(1) のこりかす（createdAtが無いもの）と、(2) 2時間以上たった部屋 を、別々に取ってきて消す。
 function cleanupStaleRooms(batchNo) {
     batchNo = batchNo || 1;
     const STALE_AFTER_MS = 2 * 60 * 60 * 1000;   // 2時間
     const ALIVE_WITHIN_MS = 20 * 60 * 1000;      // 20分
-    const BATCH = 50, MAX_BATCHES = 4;
-    db.ref('casual_rooms').orderByChild('createdAt').endAt(Date.now() - STALE_AFTER_MS).limitToFirst(BATCH).once('value')
-        .then(snap => {
-            const now = Date.now();
-            const jobs = [];
-            let found = 0, removed = 0;
-            snap.forEach(child => {
-                const room = child.val();
-                const roomId = child.key;
-                found++;
-                if (roomId === myRoom) return; // 自分の部屋は消さない（念のため）
-                if (!(room && room.createdAt && (now - room.createdAt) > STALE_AFTER_MS)) return;
-                jobs.push(db.ref(`presence/${roomId}`).once('value').then(psnap => {
-                    const pres = psnap.val() || {};
-                    const alive = Object.keys(pres).some(uid => typeof pres[uid] === 'number' && (Date.now() - pres[uid]) < ALIVE_WITHIN_MS);
-                    if (alive) return; // まだだれかが開いている部屋にはさわらない
-                    removed++;
-                    return Promise.all([
-                        db.ref(`casual_rooms/${roomId}`).remove(),
-                        db.ref(`live_draws/${roomId}`).remove(),
-                        db.ref(`presence/${roomId}`).remove()
-                    ]);
-                }).catch(() => {}));
-            });
-            return Promise.all(jobs).then(() => {
-                // 50件とれて、そのほとんどを消せたときだけ続きをやる（消せない部屋ばかりなら、くり返しても同じなのでやめる）
-                if (found >= BATCH && removed >= BATCH / 2 && batchNo < MAX_BATCHES) setTimeout(() => cleanupStaleRooms(batchNo + 1), 3000);
-            });
-        })
-        .catch(() => {}); // うまくいかなくても、ゲームには影響させない
+    const BATCH = 50, REMNANT_BATCH = 100, MAX_BATCHES = 6;
+    const roomsRef = db.ref('casual_rooms');
+    const removeRoom = roomId => Promise.all([
+        db.ref(`casual_rooms/${roomId}`).remove(),
+        db.ref(`live_draws/${roomId}`).remove(),
+        db.ref(`presence/${roomId}`).remove()
+    ]);
+    // この20分のあいだに、だれかの画面から「まだ開いています」の合図が来ているか
+    const isAlive = roomId => db.ref(`presence/${roomId}`).once('value').then(psnap => {
+        const pres = psnap.val() || {};
+        return Object.keys(pres).some(uid => typeof pres[uid] === 'number' && (Date.now() - pres[uid]) < ALIVE_WITHIN_MS);
+    });
+    // (1) のこりかす：createdAtが無いもの。部屋として使えないので、合図が来ていなければ消す。
+    //     （1件が100バイトほどなので、1回に100件ずつ取ってくる）
+    const remnantJob = roomsRef.orderByChild('createdAt').equalTo(null).limitToFirst(REMNANT_BATCH).once('value').then(snap => {
+        const jobs = [];
+        let found = 0, removed = 0;
+        snap.forEach(child => {
+            const room = child.val();
+            const roomId = child.key;
+            found++;
+            if (roomId === myRoom) return;
+            // 念のため：部屋らしい中身（作った時刻・進行状況・ホスト）が1つでもあれば、のこりかすではない
+            if (room && (room.createdAt || room.state || room.hostUid)) return;
+            jobs.push(isAlive(roomId).then(alive => { if (alive) return; removed++; return removeRoom(roomId); }).catch(() => {}));
+        });
+        return Promise.all(jobs).then(() => found >= REMNANT_BATCH && removed >= REMNANT_BATCH / 2);
+    });
+    // (2) 作られてから2時間以上たった部屋（startAt(1)で、createdAtの無いのこりかすをのぞく）
+    const oldJob = roomsRef.orderByChild('createdAt').startAt(1).endAt(Date.now() - STALE_AFTER_MS).limitToFirst(BATCH).once('value').then(snap => {
+        const now = Date.now();
+        const jobs = [];
+        let found = 0, removed = 0;
+        snap.forEach(child => {
+            const room = child.val();
+            const roomId = child.key;
+            found++;
+            if (roomId === myRoom) return; // 自分の部屋は消さない（念のため）
+            if (!(room && room.createdAt && (now - room.createdAt) > STALE_AFTER_MS)) return;
+            // まだだれかが開いている部屋にはさわらない
+            jobs.push(isAlive(roomId).then(alive => { if (alive) return; removed++; return removeRoom(roomId); }).catch(() => {}));
+        });
+        return Promise.all(jobs).then(() => found >= BATCH && removed >= BATCH / 2);
+    });
+    // いっぱいまで取れて、そのほとんどを消せたときだけ続きをやる（消せないものばかりなら、くり返しても同じなのでやめる）
+    Promise.all([remnantJob.catch(() => false), oldJob.catch(() => false)]).then(more => {
+        if ((more[0] || more[1]) && batchNo < MAX_BATCHES) setTimeout(() => cleanupStaleRooms(batchNo + 1), 3000);
+    }).catch(() => {}); // うまくいかなくても、ゲームには影響させない
+}
+// 入口の画面へもどる前に、自分の「切断したら connected を false にする」予約を取り消す。
+// 取り消さずにもどると、部屋が消えたあとでその予約が実行され、「users/〇〇/connected だけ」ののこりかすができる。
+// （通信が悪くて取り消しの返事が来ないときも、1.2秒であきらめて先へ進む）
+let leavingRoom = false;
+async function cancelMyDisconnectHooks() {
+    try {
+        await Promise.race([
+            db.ref(`casual_rooms/${myRoom}/users/${myUid}`).onDisconnect().cancel(),
+            new Promise(resolve => setTimeout(resolve, 1200))
+        ]);
+    } catch (e) {}
 }
 function rearmConnectedFlag() {
     try { db.ref(`casual_rooms/${myRoom}/users/${myUid}/connected`).onDisconnect().set(false); } catch (e) {}
@@ -3181,11 +3217,19 @@ authReady.then(async () => {
         // ある空っぽの部屋」が残ってしまい、!dataのチェックだけではすり抜けて、
         // 中身の無いゲーム画面が表示されつづけるおかしな不具合になっていた。
         if (!data || !data.state) {
-            // 気づいた側で、その空っぽの残骸を片付けてから戻す
+            if (leavingRoom) return;
+            leavingRoom = true;
+            // 先に、自分の切断時の予約を取り消す（取り消さないと、もどったあとに「connectedだけ」ののこりかすができる）。
+            // そのあと、気づいた側で空っぽの残骸を片付けてから戻す
             // （そのままだと、この部屋番号がずっと使えなくなってしまうため）。
-            if (data) { db.ref(`casual_rooms/${myRoom}`).remove().catch(() => {}); }
-            db.ref(`live_draws/${myRoom}`).remove().catch(() => {});
-            location.href = 'index.html';
+            cancelMyDisconnectHooks().then(() => {
+                if (data) { db.ref(`casual_rooms/${myRoom}`).remove().catch(() => {}); }
+                // 自分の参加情報のかけら（つなぎ直しのときに書いたものなど）も消しておく
+                else { db.ref(`casual_rooms/${myRoom}/users/${myUid}`).remove().catch(() => {}); }
+                db.ref(`live_draws/${myRoom}`).remove().catch(() => {});
+                // 消す指示がサーバーへ出ていくのを少しだけ待ってから、入口へもどる
+                setTimeout(() => { location.href = 'index.html'; }, 300);
+            });
             return;
         }
 
@@ -3206,8 +3250,10 @@ authReady.then(async () => {
         } else if (everConfirmedPresent) {
             // 一度は一覧にいたはずの自分が消えている（ホストに出された、または
             // 通信の影響で参加情報が消えてしまった等）。入口の画面にもどす。
+            if (leavingRoom) return;
+            leavingRoom = true;
             alert('この部屋から出されたか、参加情報が見つからなくなりました。もう一度お試しください。');
-            location.href = 'index.html';
+            cancelMyDisconnectHooks().then(() => { location.href = 'index.html'; });
             return;
         } else if (!isHost && state.phase === "lobby") {
             // ゲームが始まる前（ロビー中）に更新（リロード）すると、リロードの一瞬の
@@ -3288,10 +3334,15 @@ authReady.then(async () => {
                         // 誰も進められないので、ホストが「部屋を閉じる」のを押したのと
                         // 同じ状態にする）。ほかの子の画面も、部屋が無くなったことで
                         // 自然と入り口の画面に戻る（上の「!data || !data.state」のところ）。
-                        db.ref(`casual_rooms/${myRoom}`).remove().catch(() => {});
-                        db.ref(`live_draws/${myRoom}`).remove().catch(() => {});
-                        db.ref(`presence/${myRoom}`).remove().catch(() => {});
-                        location.href = 'index.html';
+                        // （先に自分の切断時の予約を取り消す。取り消さないと、部屋を消したあとに「connectedだけ」ののこりかすができる）
+                        if (leavingRoom) return;
+                        leavingRoom = true;
+                        cancelMyDisconnectHooks().then(() => {
+                            db.ref(`casual_rooms/${myRoom}`).remove().catch(() => {});
+                            db.ref(`live_draws/${myRoom}`).remove().catch(() => {});
+                            db.ref(`presence/${myRoom}`).remove().catch(() => {});
+                            setTimeout(() => { location.href = 'index.html'; }, 300);
+                        });
                     }, 8000); // すぐ戻すと、ホストの一瞬の回線切れ・リロードでも全員が戻されてしまうので、少し待つ
                 }
             } else if (hostGoneTimer) {
