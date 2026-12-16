@@ -61,6 +61,12 @@
             width: 100%; min-height: 120px; font: inherit; font-size: 16px; border: 1px solid var(--line);
             border-radius: 10px; padding: 10px; margin: 10px 0; resize: vertical;
         }
+        .opts { margin-top: 14px; padding: 10px 12px; background: #f7fbff; border: 1px solid var(--line); border-radius: 10px; }
+        .opt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 40px; }
+        .optname { font-weight: 700; min-width: 7em; }
+        .opt label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; }
+        .opt input { width: 20px; height: 20px; margin: 0; }
+        .opts .note { margin: 4px 0 0; }
         .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
         .tabs button { padding: 6px 12px; min-height: 40px; background: #fff; color: var(--blue-d); border-color: var(--line); font-weight: 600; }
         .tabs button.on { background: var(--blue); color: #fff; border-color: var(--blue); }
@@ -120,6 +126,18 @@
         <p class="note">ファイルはこのパソコンの中だけで読みます。外には送りません。もとのExcelは書きかえません。</p>
         <p id="err" class="err" hidden></p>
 
+        <div class="opts">
+            <div class="opt"><span class="optname">学年の書き方</span>
+                <label><input type="radio" name="suffix" value="nen"> （<span class="ex1">１</span>年）</label>
+                <label><input type="radio" name="suffix" value="nensei"> （<span class="ex1">１</span>年生）</label>
+            </div>
+            <div class="opt"><span class="optname">学年の数字</span>
+                <label><input type="radio" name="digit" value="zen"> 全角（１・２）</label>
+                <label><input type="radio" name="digit" value="han"> 半角（1・2）</label>
+            </div>
+            <p id="optEx" class="note"></p>
+        </div>
+
         <details style="margin-top:12px">
             <summary>Excelからコピーして貼りつける</summary>
             <p class="note">Excelで「日・曜・学校行事」の3列をえらんでコピーし、下に貼りつけます。</p>
@@ -131,8 +149,8 @@
             <summary>分け方のきまり</summary>
             <ul class="rules">
                 <li>改行・空白・「/」で区切って、行事を1つずつの行にします（かっこの中の空白では分けません）。</li>
-                <li>①は（１年生）、③④は（３・４年生）、①②⑥は（１・２・６年生）、①②③のように3つ以上つづく学年は（１～３年生）にします。</li>
-                <li>「④～⑥」は（４～６年生）、「：5年」「3年社会見学」のような書き方も学年にそろえます。</li>
+                <li>①は（１年）、③④は（３・４年）、①②⑥は（１・２・６年）、①②③のように3つ以上つづく学年は（１～３年）にします。「年」か「年生」か、数字を全角にするか半角にするかは、上の設定で変えられます。</li>
+                <li>「④～⑥」は（４～６年）、「：5年」「3年社会見学」のような書き方も学年にそろえます。</li>
                 <li>「全体練習②」のように回数をあらわす丸数字は、そのまま残します。</li>
                 <li>「AM：」「PM：」で始まる行は、分けたあとも頭に「AM：」「PM：」を付けます。</li>
                 <li>うまく分けられなかったところは、下の表で文字を直したり、行を足したり消したりできます。</li>
@@ -154,7 +172,7 @@
         </table>
     </section>
 
-    <footer>行事リストメーカー ｜ ver1.0 ｜ ota tools × kita</footer>
+    <footer>行事リストメーカー ｜ ver1.1 ｜ ota tools × kita</footer>
 </div>
 <div id="toast"></div>
 
@@ -167,13 +185,27 @@
 
 /* ---------- 行事を分ける ---------- */
 var CIRC = '①②③④⑤⑥', ZEN = '０１２３４５６７８９';
+var opts = { suffix: 'nen', digit: 'zen' };
+try {
+    var saved = JSON.parse(localStorage.getItem('gyoujiList.opts') || '{}') || {};
+    if (saved.suffix === 'nen' || saved.suffix === 'nensei') opts.suffix = saved.suffix;
+    if (saved.digit === 'zen' || saved.digit === 'han') opts.digit = saved.digit;
+} catch (e) {}
+function saveOpts() { try { localStorage.setItem('gyoujiList.opts', JSON.stringify(opts)); } catch (e) {} }
 var KEEP = ['', '', '', '', '', ''];
 function digit(ch) { var i = '0123456789'.indexOf(ch); return i >= 0 ? i : ZEN.indexOf(ch); }
 function gradeLabel(nums) {
     var u = nums.filter(function (n, i) { return nums.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
-    var z = u.map(function (n) { return ZEN[n]; });
+    var z = u.map(function (n) { return opts.digit === 'han' ? String(n) : ZEN[n]; });
     var s = (u.length >= 3 && u[u.length - 1] - u[0] === u.length - 1) ? z[0] + '～' + z[z.length - 1] : z.join('・');
-    return '（' + s + '年生）';
+    return '（' + s + (opts.suffix === 'nensei' ? '年生' : '年') + '）';
+}
+// すでにできている行の、うしろの（〇年）（〇年生）だけを今の設定の書き方に直す（手で直した文字は残す）
+function relabel(text) {
+    return String(text).replace(/（([0-9０-９]+(?:[～・][0-9０-９]+)*)年生?）$/, function (_, body) {
+        var b = body.replace(/[0-9０-９]/g, function (c) { var n = digit(c); return opts.digit === 'han' ? String(n) : ZEN[n]; });
+        return '（' + b + (opts.suffix === 'nensei' ? '年生' : '年') + '）';
+    });
 }
 function convGrade(item) {
     var s = item, nums = [], m;
@@ -421,6 +453,15 @@ function sheetName(name, used) {
 function buildXlsx(months) {
     var H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
     var ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    // 2か月以上あるときは、いちばん左に「通年」のシートを作る（月・日・曜・行事）
+    if (months.length > 1) {
+        var all = [];
+        months.forEach(function (m) {
+            var mm = String(m.name).match(/^(\d{1,2})月$/);
+            m.rows.forEach(function (r) { all.push({ m: mm ? Number(mm[1]) : m.name, d: r.d, w: r.w, t: r.t }); });
+        });
+        months = [{ name: '通年', rows: all, year: true }].concat(months);
+    }
     var used = {}, names = months.map(function (m) { return sheetName(m.name, used); });
     var files = [];
     files.push({ name: '[Content_Types].xml', text: H + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
@@ -433,13 +474,17 @@ function buildXlsx(months) {
         '<Relationship Id="rId' + (months.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' });
     files.push({ name: 'xl/styles.xml', text: H + '<styleSheet xmlns="' + ns + '"><fonts count="1"><font><sz val="11"/><name val="ＭＳ Ｐゴシック"/><family val="3"/><charset val="128"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
     months.forEach(function (m, i) {
+        var L = m.year ? ['B', 'C', 'D'] : ['A', 'B', 'C'];
+        var str = function (ref, v) { return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>'; };
         var body = m.rows.map(function (r, k) {
-            var n = k + 1;
-            return '<row r="' + n + '"><c r="A' + n + '"><v>' + Number(r.d) + '</v></c>' +
-                '<c r="B' + n + '" t="inlineStr"><is><t xml:space="preserve">' + esc(r.w) + '</t></is></c>' +
-                '<c r="C' + n + '" t="inlineStr"><is><t xml:space="preserve">' + esc(r.t) + '</t></is></c></row>';
+            var n = k + 1, head = '';
+            if (m.year) head = (typeof r.m === 'number') ? '<c r="A' + n + '"><v>' + r.m + '</v></c>' : str('A' + n, r.m);
+            return '<row r="' + n + '">' + head + '<c r="' + L[0] + n + '"><v>' + Number(r.d) + '</v></c>' + str(L[1] + n, r.w) + str(L[2] + n, r.t) + '</row>';
         }).join('');
-        files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: H + '<worksheet xmlns="' + ns + '"><cols><col min="1" max="2" width="6" customWidth="1"/><col min="3" max="3" width="60" customWidth="1"/></cols><sheetData>' + body + '</sheetData></worksheet>' });
+        var cols = m.year
+            ? '<col min="1" max="3" width="6" customWidth="1"/><col min="4" max="4" width="60" customWidth="1"/>'
+            : '<col min="1" max="2" width="6" customWidth="1"/><col min="3" max="3" width="60" customWidth="1"/>';
+        files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: H + '<worksheet xmlns="' + ns + '"><cols>' + cols + '</cols><sheetData>' + body + '</sheetData></worksheet>' });
     });
     return zipStore(files);
 }
@@ -534,6 +579,24 @@ function copyText(text) {
     });
 }
 function cellTsv(s) { s = String(s); return /[\t\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+
+function syncOpts(fromUser) {
+    Array.prototype.forEach.call(document.querySelectorAll('.opts input[type=radio]'), function (r) { r.checked = (opts[r.name] === r.value); });
+    Array.prototype.forEach.call(document.querySelectorAll('.ex1'), function (e) { e.textContent = opts.digit === 'han' ? '1' : '１'; });
+    $('optEx').textContent = '例：' + ['①', '③④', '①②⑥', '①②③'].map(function (c) {
+        return c + ' → ' + gradeLabel(c.split('').map(function (x) { return CIRC.indexOf(x) + 1; }));
+    }).join('　');
+    if (fromUser) {
+        saveOpts();
+        months.forEach(function (m) { m.rows.forEach(function (r) { r.t = relabel(r.t); }); });
+        render();
+        if (months.length) toast('学年の書き方を変えました');
+    }
+}
+Array.prototype.forEach.call(document.querySelectorAll('.opts input[type=radio]'), function (r) {
+    r.addEventListener('change', function () { if (r.checked) { opts[r.name] = r.value; syncOpts(true); } });
+});
+syncOpts(false);
 
 var drop = $('drop'), fileInput = $('file');
 drop.addEventListener('click', function () { fileInput.click(); });
