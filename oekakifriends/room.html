@@ -337,6 +337,24 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
 #oshiiBubble { position: fixed; top: 100px; left: 50%; transform: translateX(-50%) translateY(-6px) scale(0.85); z-index: 3600; background: #ffffff; border: 3px solid #29b36b; border-radius: 20px; padding: 8px 20px; font-weight: 800; font-size: 17px; color: #128a4d; box-shadow: 0 6px 18px rgba(60,50,120,0.22); opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap; }
 #oshiiBubble::after { content: ''; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); border-width: 0 10px 12px 10px; border-style: solid; border-color: transparent transparent #29b36b transparent; }
 #oshiiBubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+/* 「〇〇さんの答え『りんご』が おしい！」（どの答えがおしいかを、描いている人がえらんだとき）。
+   2行に分けて出す：上＝だれの答えか（小さめ）、下＝その答え（大きめ）。どちらの行も、とちゅうで折り返さない。 */
+#oshiiBubble.named { text-align: center; padding: 6px 20px 8px; z-index: 5300; }
+/* 同じ答えを何人も出したときは、全員の名前をならべる。名前のとちゅうでは折り返さず、名前と名前のあいだでだけ折り返す。 */
+#oshiiBubble .ob-who { display: flex; flex-wrap: wrap; justify-content: center; max-width: min(86vw, 560px); font-size: 13px; font-weight: 700; color: #6b6f93; white-space: normal; }
+#oshiiBubble .ob-who span { white-space: nowrap; }
+#oshiiBubble .ob-main { font-size: clamp(16px, 4.6vw, 22px); font-weight: 900; color: #128a4d; white-space: nowrap; }
+/* 描いている人が「おしい！」を押したときに出る、「どの答えがおしい？」のえらぶ場所（描く道具のすぐ上） */
+#oshiiPicker { display: none; position: fixed; left: 50%; transform: translateX(-50%); bottom: 150px; z-index: 4100; box-sizing: border-box; width: max-content; max-width: min(94vw, 780px); background: #ffffff; border: 3px solid #29b36b; border-radius: 18px; padding: 10px 12px 12px; box-shadow: 0 8px 24px rgba(60,50,120,0.28); }
+#oshiiPicker .op-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+#oshiiPicker .op-title { font-size: 15px; font-weight: 800; color: #128a4d; white-space: nowrap; }
+#oshiiPicker .op-cancel { border: none; background: #eef0f7; color: #6b6f93; font-weight: 700; font-size: 13px; border-radius: 12px; padding: 6px 12px; cursor: pointer; white-space: nowrap; font-family: inherit; }
+#oshiiPicker .op-list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+#oshiiPicker .op-chip { display: flex; flex-direction: column; align-items: center; min-width: 84px; border: 2px solid #29b36b; background: #f3fbf6; border-radius: 14px; padding: 6px 12px; cursor: pointer; font-family: inherit; touch-action: manipulation; }
+#oshiiPicker .op-chip:active { transform: scale(0.96); }
+#oshiiPicker .op-word { font-size: 17px; font-weight: 900; color: #2c2a4a; white-space: nowrap; }
+#oshiiPicker .op-name { font-size: 11px; font-weight: 700; color: #6b6f93; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+#oshiiBtn:disabled { opacity: 0.4; cursor: default; }
 /* 「正解！」（対戦で、正解してもお題が続くとき）と「お題チェンジ！」（描いている人）のふきだしは、
    #wrongGuessBubble・#oshiiBubbleと同じ形だが、色が押した人ごとに変わる
    （正解＝その人自身の色、お題チェンジ＝チェンジボタンと同じ紫）ので、
@@ -594,10 +612,10 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
                     <div class="field-label">お題チェンジの回数（1回の番で）</div>
                     <div class="stepper">
                         <button type="button" class="stepper-btn" onclick="stepSetting('changeLimitIn', -1, 0, 6)">－</button>
-                        <div class="stepper-value is-text" id="changeLimitInDisplay">なんどでも</div>
+                        <div class="stepper-value is-text" id="changeLimitInDisplay">できない</div>
                         <button type="button" class="stepper-btn" onclick="stepSetting('changeLimitIn', 1, 0, 6)">＋</button>
                     </div>
-                    <input type="hidden" id="changeLimitIn" value="6">
+                    <input type="hidden" id="changeLimitIn" value="0">
                 </div>
 
                 <div class="field" id="allowTypingField">
@@ -662,7 +680,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
             <div id="guestSettingsPreview" style="margin-top:10px; font-size:14px; color:#4d5085; line-height:1.8; white-space:pre-line;"></div>
         </div>
     </div>
-    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.6 | ota tools</div>
+    <div class="lobby-version-footer">お絵かきクイズ フレンズ | ver.4.7 | ota tools</div>
     </div>
 </div>
 
@@ -687,6 +705,10 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
     <div id="judgeEffect"></div>
     <div id="wrongGuessBubble"></div>
     <div id="oshiiBubble"></div>
+    <div id="oshiiPicker">
+        <div class="op-head"><div class="op-title">どの答えが おしい？</div><button type="button" class="op-cancel" onclick="closeOshiiPicker()">やめる</button></div>
+        <div class="op-list" id="oshiiPickerList"></div>
+    </div>
     <div id="correctBubble"></div>
     <div id="odaiChangeBubble"></div>
     <div class="player-sidebar left" id="sidebarLeft"></div>
@@ -761,7 +783,7 @@ canvas { touch-action: none; -webkit-user-select: none; user-select: none; }
                 </button>
                 <!-- 「おしい！」ボタン：描いている人が、だれかの間違った答えを見て「おしい」と
                      思ったときに押す。ペン・消しゴムなどと同じ、描画ツールの並びに置く。 -->
-                <button class="mode-btn" id="oshiiBtn" onclick="sendOshii()" aria-label="おしい" style="width:auto; padding:0 14px; background:#29b36b; color:#fff; font-size:13px; font-weight:700;">おしい！</button>
+                <button class="mode-btn" id="oshiiBtn" onclick="sendOshii()" aria-label="おしい" disabled style="width:auto; padding:0 14px; background:#29b36b; color:#fff; font-size:13px; font-weight:700;">おしい！</button>
             </div>
         </div>
     </div>
@@ -861,7 +883,7 @@ const db = firebase.database();
 // 通常index.html側のチェックを通ってからしか来ないはずだが、ブックマークや
 // タブを開いたままにしていた場合など、直接ここに来るケースの保険として
 // こちらにも同じチェックを入れておく。
-const APP_VERSION = "4.6";
+const APP_VERSION = "4.7";
 function isVersionOlder(a, b) {
     const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
     const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -1006,11 +1028,11 @@ function updateGameEndTimerText() {
     if (!el || !currentGameEndAt) return;
     const remaining = Math.max(0, Math.ceil((currentGameEndAt - Date.now()) / 1000));
     // 対戦では、時間がきても今のお題は最後まで続くので、0:00のままにせず「さいごのお題」と出す
-    if (remaining <= 0 && roomSettings && roomSettings.gameMode === 'competitive') { el.textContent = '⏳さいごのお題'; return; }
+    if (remaining <= 0 && roomSettings && roomSettings.gameMode === 'competitive') { el.textContent = 'さいごのお題'; return; }
     const mm = Math.floor(remaining / 60), ss = remaining % 60;
     // 「終了まで」の文字をつけると狭い画面で点数表示と幅を取り合って省略されやすいので、
     // 短く「残り」だけにしておく（色と砂時計のアイコンで、問題ごとの赤いタイマーとは区別できる）。
-    el.textContent = `⏳残り ${mm}:${String(ss).padStart(2, '0')}`;
+    el.textContent = `残り ${mm}:${String(ss).padStart(2, '0')}`;
 }
 setInterval(() => {
     const el = document.getElementById('gameEndTimer');
@@ -1951,6 +1973,10 @@ function resetLocalDrawingForNewTurn() {
     genStack = [];
     strokeGen = 0;
     updateUndoBtnState();
+    // お題チェンジを使った回数も、新しい番では0からにする。
+    // （カウントダウンを見のがした端末では、前の自分の番の回数が残ったままになり、
+    //   チェンジのボタンが出ない・最初からかんたんなお題になる、ということが起きるため）
+    if (changeUsedCount !== 0) setChangeUsed(0);
 }
 // fromFlush=true：線を送る直前の確かめ（このときは、描いている絵を消さない）
 let liveRootHealTimer = null;
@@ -2044,6 +2070,25 @@ function someoneCorrectNow() {
     if ((st.correctCount || 0) > 0) return true;
     return Object.keys(usersData || {}).some(uid => usersData[uid] && usersData[uid].isCorrect);
 }
+// お題チェンジをするのは、お題が分からない・描けないとき。同じむずかしさのお題を出しつづけても
+// また描けないことが多いので、チェンジをくり返したら、部屋のむずかしさより1段階ずつかんたんなお題にしていく。
+// 「何回目のチェンジから下げるか」は、部屋の設定（1回の番でチェンジできる回数）で決まる：
+//   1回まで → 1回目から ／ 2回まで → 2回目から ／ 3回まで → 2回目から ／ 4回まで → 3回目から ／
+//   5回まで → 4回目から ／ なんどでも → 5回目から
+// そこから先は、チェンジ1回ごとにもう1段階ずつ下げる（いちばん下は「かんたん」）。
+// 「都道府県」は、かんたんにした段階が無いので、そのまま。
+const CHANGE_EASIER_ORDER = ['かんたん', 'ふつう', 'むずかしい', 'とてもむずかしい'];
+const CHANGE_EASIER_FROM = { 1: 1, 2: 2, 3: 2, 4: 3, 5: 4 }; // 回数の設定 → 何回目のチェンジから下げるか
+const CHANGE_EASIER_FROM_UNLIMITED = 5;
+// difficulty：部屋のむずかしさ ／ limit：チェンジできる回数の設定（0や未設定＝なんどでも） ／ changeNo：この番で何回目のチェンジか（1から）
+function easierDifficultyForChange(difficulty, limit, changeNo) {
+    const idx = CHANGE_EASIER_ORDER.indexOf(difficulty);
+    if (idx < 0) return difficulty;
+    const lim = parseInt(limit) || 0;
+    const from = lim ? (CHANGE_EASIER_FROM[lim] || lim) : CHANGE_EASIER_FROM_UNLIMITED;
+    if (changeNo < from) return difficulty;
+    return CHANGE_EASIER_ORDER[Math.max(0, idx - (changeNo - from + 1))];
+}
 let changeOdaiBusy = false;
 async function changeOdai() {
     if (!isDrawer || !currentIsPlaying) return;
@@ -2059,7 +2104,8 @@ async function changeOdaiNow() {
     if (!data) return;
     // 確認のあいだにだれかが正解していたら、チェンジしない（最新の部屋の情報で、もう一度たしかめる）
     if (((data.state || {}).correctCount || 0) > 0 || Object.keys(data.users || {}).some(uid => data.users[uid] && data.users[uid].isCorrect)) return;
-    const difficulty = (data.settings || {}).difficulty || 'かんたん';
+    // チェンジをくり返したら、部屋のむずかしさより、かんたんなお題を出す（easierDifficultyForChange参照）
+    const difficulty = easierDifficultyForChange((data.settings || {}).difficulty || 'かんたん', (data.settings || {}).changeLimit, changeUsedCount + 1);
     const usedWords = { ...(data.usedWords || {}) };
     const currentWord = (data.state || {}).correctAnswer;
     if (currentWord) usedWords[currentWord] = true; // もう出さないようにする
@@ -2094,7 +2140,7 @@ async function changeOdaiNow() {
 const CHANGE_UNLIMITED = 6;
 function readChangeSetting() {
     const raw = parseInt(document.getElementById('changeLimitIn').value);
-    const v = isNaN(raw) ? CHANGE_UNLIMITED : raw;
+    const v = isNaN(raw) ? 0 : raw; // 最初は「できない」
     return { allowChangeOdai: v > 0, changeLimit: (v >= CHANGE_UNLIMITED) ? 0 : v };
 }
 function onModeChange() {
@@ -3175,6 +3221,7 @@ authReady.then(async () => {
             const wgUid = wg.u || wg.uid;
             const wgName = (usersData[wgUid] && usersData[wgUid].name) || wg.name || "";
             showWrongGuessBubble(wgUid, wgName, wg.x || wg.text || "");
+            noteWrongGuess(wgUid, wg.x || wg.text || ""); // 「どの答えがおしい？」でえらべるように、おぼえておく
         }
     });
     db.ref(`live_draws/${myRoom}/ev/oshii`).on('value', esnap => {
@@ -3186,7 +3233,7 @@ authReady.then(async () => {
         if (currentIsPlaying && og && ogTs > lastOshiiTs) {
             lastOshiiTs = ogTs;
             const ogName = (usersData[currentDrawerUid] && usersData[currentDrawerUid].name) || og.name || "";
-            showOshiiBubble(currentDrawerUid, ogName);
+            showOshiiBubble(currentDrawerUid, ogName, og);
         }
     });
     db.ref(`live_draws/${myRoom}/ev/odaiChange`).on('value', esnap => {
@@ -3506,6 +3553,9 @@ authReady.then(async () => {
             }
             lastStatePhase = state.phase;
         }
+        // お題が変わったら、おぼえていた「まちがえた答え」を空にし、「おしい！」ボタンの状態を合わせる
+        resetWrongGuessesIfNewOdai(state);
+        updateOshiiUi();
         // 自分の番のあいだは、絵の土台が正しく書かれているかを毎回確かめる（カウントダウンを見のがしたとき・
         // ラウンド番号があとから届いたときの、「描いているのにみんなに絵が出ない」を防ぐ）
         ensureLiveRootForMyTurn();
@@ -4217,16 +4267,130 @@ function showWrongGuessBubble(uid, name, text) {
 // 「おしい！」ボタン：描いている人が、だれかの間違った答えを見て「おしい」と
 // 思ったときに押すと、まだ答えていない人たちへのヒントとして伝わる
 // （ボタン自体は描いている人にしか表示されない）
+// 押すと、さいきんのまちがえた答え（新しい順に6つまで。同じことばは1つにまとめる）がならぶ。
+// その中から1つえらぶと、全員の画面に「〇〇さんの答え『りんご』が おしい！」と出る。
+// （以前は、ただ「おしい！」と出るだけで、どの答えのことか分からず、ヒントになっていなかった）
+// 送るのは、x＝その答え、u＝答えた人のID、t＝時刻 だけ。名前は、受け取った側が参加者の情報から引く。
+const OSHII_PICK_MAX = 6;
+const OSHII_NAMES_MAX = 20; // みんなの画面にならべる名前の数（これをこえたぶんは「ほか〇人」）
+let recentWrongGuesses = [];   // このお題で出た、まちがえた答え（新しい順）。{ x:答え, us:その答えを出した人たち（答えた順） }
+let wrongGuessTurnKey = '';
+function noteWrongGuess(uid, text) {
+    if (!text) return;
+    const i = recentWrongGuesses.findIndex(it => it.x === text);
+    if (i >= 0) {
+        // 同じ答えがまた出た：いちばん上へ。答えた人を、その答えの名前のならびに足す（同じ人は1回だけ）
+        const it = recentWrongGuesses.splice(i, 1)[0];
+        if (uid && it.us.indexOf(uid) < 0) it.us.push(uid);
+        recentWrongGuesses.unshift(it);
+    } else {
+        recentWrongGuesses.unshift({ x: text, us: uid ? [uid] : [] });
+    }
+    if (recentWrongGuesses.length > 20) recentWrongGuesses.length = 20;
+    updateOshiiUi();
+}
+// お題が変わったら（次の番・お題チェンジ）、おぼえていた答えを空にする
+function resetWrongGuessesIfNewOdai(state) {
+    const key = currentProgressRoundNumber + '|' + (state.currentDrawer || '') + '|' + (state.correctAnswer || '');
+    if (key === wrongGuessTurnKey) return;
+    wrongGuessTurnKey = key;
+    recentWrongGuesses = [];
+    closeOshiiPicker();
+}
+function oshiiPickerIsOpen() {
+    const p = document.getElementById('oshiiPicker');
+    return !!p && p.style.display === 'block';
+}
+function closeOshiiPicker() {
+    const p = document.getElementById('oshiiPicker');
+    if (p) p.style.display = 'none';
+}
+function renderOshiiPicker() {
+    const list = document.getElementById('oshiiPickerList');
+    if (!list) return;
+    list.innerHTML = '';
+    recentWrongGuesses.slice(0, OSHII_PICK_MAX).forEach(it => {
+        const u = usersData[it.us[0]] || {};
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'op-chip';
+        if (u.color) btn.style.borderColor = u.color;
+        const word = document.createElement('span');
+        word.className = 'op-word';
+        word.innerText = it.x;
+        const name = document.createElement('span');
+        name.className = 'op-name';
+        // えらぶ場所は小さいので、最初に答えた人の名前と「ほか〇人」だけ（みんなの画面には、全員の名前が出る）
+        name.innerText = (u.name ? u.name + 'さん' : 'だれか') + (it.us.length > 1 ? ' ほか' + (it.us.length - 1) + '人' : '');
+        btn.appendChild(word);
+        btn.appendChild(name);
+        btn.onclick = () => chooseOshii(it);
+        list.appendChild(btn);
+    });
+}
+// 「おしい！」ボタンの押せる・押せないと、えらぶ場所の中身を、今の状態に合わせる
+function updateOshiiUi() {
+    const btn = document.getElementById('oshiiBtn');
+    const canUse = isDrawer && currentIsPlaying && recentWrongGuesses.length > 0;
+    if (btn) btn.disabled = !canUse; // まちがえた答えがまだ1つも無いときは、押せない
+    if (!canUse) { closeOshiiPicker(); return; }
+    if (oshiiPickerIsOpen()) renderOshiiPicker();
+}
 function sendOshii() {
-    if (!isDrawer || !currentIsPlaying) return;
-    db.ref(`live_draws/${myRoom}/ev/oshii`).set({ t: Date.now() });
+    if (!isDrawer || !currentIsPlaying || !recentWrongGuesses.length) return;
+    if (oshiiPickerIsOpen()) { closeOshiiPicker(); return; } // もう一度押したら、とじる
+    const p = document.getElementById('oshiiPicker');
+    // 描く道具のすぐ上に出す
+    const tools = document.getElementById('drawTools');
+    const top = tools ? tools.getBoundingClientRect().top : window.innerHeight - 140;
+    p.style.bottom = Math.max(8, Math.round(window.innerHeight - top + 8)) + 'px';
+    renderOshiiPicker();
+    p.style.display = 'block';
+}
+function chooseOshii(it) {
+    closeOshiiPicker();
+    if (!isDrawer || !currentIsPlaying || !it) return;
+    // u＝その答えを出した人たちのID（答えた順）。同じ答えを何人も出していたら、全員ぶんを送る
+    db.ref(`live_draws/${myRoom}/ev/oshii`).set({ t: Date.now(), x: it.x, u: it.us.slice(0, OSHII_NAMES_MAX + 1) });
 }
 let lastOshiiTs = 0;
 let oshiiInitialized = false;
 let oshiiHideTimer = null;
 // drawerUid: ふきだしを出す場所（＝いま描いている人の名前タグ。送信者は常にこの人自身）
 // senderName: 描いている人の名前（フォールバック表示の文言に使う）
-function showOshiiBubble(drawerUid, senderName) {
+// og: 届いた中身。x（おしい答え）と u（答えた人）があれば、「〇〇さんの答え『りんご』が おしい！」と
+//     画面の上のまん中に出す（全員へのヒントなので、どの画面でも同じ場所に、少し長めに出す）。
+const OSHII_NAMED_DISPLAY_MS = 6000;
+function showOshiiBubble(drawerUid, senderName, og) {
+    if (og && og.x) {
+        const el = document.getElementById('oshiiBubble');
+        // u は、その答えを出した人たちのID（1人だけのときは、IDそのものが入っていることもある）
+        let uids = Array.isArray(og.u) ? og.u.slice() : (og.u ? [og.u] : []);
+        // 自分が入っていたら、いちばん前に「あなた」と出す
+        if (uids.indexOf(myUid) >= 0) uids = [myUid].concat(uids.filter(id => id !== myUid));
+        const over = Math.max(0, uids.length - OSHII_NAMES_MAX);
+        const names = uids.slice(0, OSHII_NAMES_MAX).map(id => (id === myUid) ? 'あなた' : ((usersData[id] && usersData[id].name) ? usersData[id].name + 'さん' : 'だれか'));
+        if (!names.length) names.push('だれか');
+        if (over) names.push('ほか' + over + '人');
+        el.innerHTML = '';
+        const l1 = document.createElement('div');
+        l1.className = 'ob-who';
+        // 名前ごとに区切って入れる（「・」は前の名前に、「の答え」は最後の名前にくっつけて、行のあたまに来ないようにする）
+        names.forEach((nm, i) => {
+            const sp = document.createElement('span');
+            sp.innerText = nm + (i < names.length - 1 ? '・' : 'の答え');
+            l1.appendChild(sp);
+        });
+        const l2 = document.createElement('div');
+        l2.className = 'ob-main';
+        l2.innerText = '「' + og.x + '」が おしい！';
+        el.appendChild(l1);
+        el.appendChild(l2);
+        el.classList.add('named', 'show');
+        clearTimeout(oshiiHideTimer);
+        oshiiHideTimer = setTimeout(() => { el.classList.remove('show'); }, OSHII_NAMED_DISPLAY_MS);
+        return;
+    }
     const tagBubble = document.getElementById(`tagBubble-${drawerUid}`);
     if (wideScreenQuery.matches && crowdedMode) {
         pushStackBubble(drawerUid, 'おしい！', '#29b36b', '#128a4d', GUESS_BUBBLE_DISPLAY_MS);
@@ -4241,6 +4405,7 @@ function showOshiiBubble(drawerUid, senderName) {
         return;
     }
     const el = document.getElementById('oshiiBubble');
+    el.classList.remove('named');
     el.innerText = `描いている${senderName ? senderName + 'さん' : '人'}： おしい！`;
     el.classList.add('show');
     clearTimeout(oshiiHideTimer);
