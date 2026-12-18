@@ -257,6 +257,19 @@
     100% { transform: translate(-50%,-50%) scaleX(1.5) rotate(-15deg); opacity: 0; }
   }
   .slash-effect { animation: slash 0.3s ease-out forwards; }
+  /* 斬撃：ダメージが大きいほど大きく、武器の力が出ているときは色と形が変わる */
+  .sfx{ position:absolute; left:50%; top:50%; width:var(--w); height:var(--t); margin-left:calc(var(--w) / -2); margin-top:calc(var(--t) / -2); rotate:var(--r);
+        background:linear-gradient(90deg, transparent 0%, var(--c) 22%, #fff 50%, var(--c) 78%, transparent 100%); clip-path:polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
+        filter:drop-shadow(0 0 var(--g) var(--c)); pointer-events:none; animation:sfxCut var(--d) cubic-bezier(.15,.85,.25,1) forwards; }
+  @keyframes sfxCut{ 0%{ transform:translateX(-55%) scaleX(0.05); opacity:0; } 18%{ opacity:1; } 55%{ transform:translateX(0) scaleX(1); opacity:1; } 100%{ transform:translateX(12%) scaleX(1.06); opacity:0; } }
+  .sfx-flash{ position:absolute; inset:0; pointer-events:none; background:radial-gradient(circle at 50% 50%, rgba(255,255,255,0.95) 0%, var(--c) 35%, transparent 72%); animation:sfxFlash var(--d) ease-out forwards; }
+  @keyframes sfxFlash{ 0%{ opacity:0; } 15%{ opacity:0.9; } 100%{ opacity:0; } }
+  .sfx-name{ position:absolute; left:50%; top:20%; transform:translateX(-50%); white-space:nowrap; pointer-events:none; z-index:41; font-weight:900; font-size:40px; color:#fff; -webkit-text-stroke:2px var(--c); paint-order:stroke fill; text-shadow:0 0 16px var(--c), 0 4px 0 #000; animation:sfxName 1.3s ease-out forwards; }
+  #app.is-portrait .sfx-name{ font-size:24px; }
+  @keyframes sfxName{ 0%{ opacity:0; transform:translateX(-50%) scale(1.8); } 14%{ opacity:1; transform:translateX(-50%) scale(1); } 80%{ opacity:1; } 100%{ opacity:0; transform:translateX(-50%) scale(1); } }
+  #stage.shake-big{ animation: shakeBig 0.5s ease-out; }
+  @keyframes shakeBig{ 0%,100%{ transform:translate(0,0); } 12%{ transform:translate(-10px,6px); } 28%{ transform:translate(9px,-7px); } 44%{ transform:translate(-7px,-4px); } 60%{ transform:translate(6px,5px); } 78%{ transform:translate(-3px,2px); } }
+
 
   @keyframes floatUp {
     0% { transform: translate(-50%,-50%) translateY(0) scale(0.8); opacity: 1; }
@@ -3814,12 +3827,12 @@ function dealDamageToDragon(){
   var eqW = getEquippedWeapon();
   var weakHit = !!(eqW && eqW.id === DRAGON_WEAK[currentBossId]);
   // 武器の力（コンボで出る）
-  var traitHit = false;
+  var traitHit = false, fxKind = null;
   if(eqW){
     var tlv = traitLv(eqW);
-    if(eqW.id === 'bow' && combo >= tlv.combo){ dmg = Math.round(dmg * tlv.bow); traitHit = true; }
-    if(eqW.id === 'axe' && axeStacks > 0) dmg = Math.round(dmg * (1 + tlv.axeStep * axeStacks));
-    if(eqW.id === 'sword' && swordCharge > 0){ dmg += Math.round((WORD_BASE_DMG + bonus) * tlv.sword * swordCharge); swordCharge = 0; traitHit = true; }
+    if(eqW.id === 'bow' && combo >= tlv.combo){ dmg = Math.round(dmg * tlv.bow); traitHit = true; fxKind = 'bow'; }
+    if(eqW.id === 'axe' && axeStacks > 0){ dmg = Math.round(dmg * (1 + tlv.axeStep * axeStacks)); fxKind = 'axe'; }
+    if(eqW.id === 'sword' && swordCharge > 0){ fxKind = 'sword'; dmg += Math.round((WORD_BASE_DMG + bonus) * tlv.sword * swordCharge); swordCharge = 0; traitHit = true; }
   }
   if(weakHit) dmg = Math.round(dmg * WEAK_MULT);
   if(weakHit && !weakCalled){
@@ -3844,6 +3857,7 @@ function dealDamageToDragon(){
   tb.classList.remove('word-clear'); void tb.offsetWidth; tb.classList.add('word-clear');
   setTimeout(function(){ dragonImg.classList.remove('dragon-hit'); }, 300);
 
+  finisherSlash(dmg, weakHit, fxKind);
   spawnFloatingText('-' + dmg, (weakHit ? 'dmg-big dmg-weak' : 'dmg-big') + (traitHit ? ' dmg-trait' : ''));
 
   if(dragonHp <= 0){
@@ -3904,11 +3918,62 @@ function triggerSlashEffect(isMiss){
   if(isMiss){
     effect.className = 'absolute top-1/2 left-1/2 w-24 h-24 md:w-28 md:h-28 bg-red-500/25 rounded-full ring-ping pointer-events-none';
   }else{
-    effect.className = 'absolute top-1/2 left-1/2 w-36 md:w-48 h-2 md:h-2.5 bg-gradient-to-r from-transparent via-purple-400 to-transparent slash-effect pointer-events-none';
-    effect.style.rotate = (Math.random()*70 - 35) + 'deg';
+    // 1キーごとの小さな斬撃。武器の力が出ているときは、色と形が変わる
+    var w = getEquippedWeapon(), tl = w ? traitLv(w) : null;
+    if(w && w.id === 'bow' && combo >= tl.combo){
+      // れんしゃ中：水色の矢が2本
+      var r = Math.random()*24 - 12;
+      spawnSlash({ w:'26%', t:'7px', c:'#22d3ee', r:r, dy:-9 }); spawnSlash({ w:'26%', t:'7px', c:'#22d3ee', r:r, dy:9, delay:60 });
+    } else if(w && w.id === 'axe' && axeStacks > 0){
+      // よろいくだき：だいだい色で、回数が多いほど太い
+      spawnSlash({ w:(18 + axeStacks * 3) + '%', t:(10 + axeStacks * 4) + 'px', c:'#fb923c', r:Math.random()*50 - 25 });
+    } else {
+      spawnSlash({ w:'16%', t:'8px', c:'#c084fc', r:Math.random()*70 - 35 });
+    }
+    return;
   }
   effectLayer.appendChild(effect);
   setTimeout(function(){ effect.remove(); }, 500);
+}
+// 斬撃を1本出す。w=長さ（画面のはばに対する%）、t=太さ、c=色、r=かたむき、d=時間
+function spawnSlash(o){
+  var el = document.createElement('div');
+  el.className = 'sfx';
+  el.style.setProperty('--w', o.w); el.style.setProperty('--t', o.t); el.style.setProperty('--c', o.c);
+  el.style.setProperty('--r', (o.r || 0) + 'deg'); el.style.setProperty('--g', o.g || '6px'); el.style.setProperty('--d', (o.d || 300) + 'ms');
+  if(o.dy) el.style.top = 'calc(50% + ' + o.dy + 'px)';
+  if(o.delay) el.style.animationDelay = o.delay + 'ms';
+  effectLayer.appendChild(el);
+  setTimeout(function(){ el.remove(); }, (o.d || 300) + (o.delay || 0) + 80);
+}
+// 言葉を打ち終わったときの「とどめ」の斬撃。ダメージがボスの最大HPに対して大きいほど、長く太くなる
+// kind：'sword'＝会心の一撃（金色のとても大きい一撃）／'bow'＝れんしゃ（水色の矢が3本）／'axe'＝よろいくだき（だいだい色の太い一撃）／なし＝ふつう
+function finisherSlash(dmg, weakHit, kind){
+  var ratio = Math.max(0, Math.min(1, dmg / Math.max(1, bossMaxHp(currentBossId)) / 0.25));   // 最大HPの25%で、いちばん大きくなる
+  var wPct = 30 + ratio * 55, t = 12 + ratio * 26, c = weakHit ? '#fb7185' : '#e9d5ff', r = Math.random()*50 - 25;
+  if(kind === 'sword'){
+    var fl = document.createElement('div'); fl.className = 'sfx-flash'; fl.style.setProperty('--c', 'rgba(253,224,71,0.75)'); fl.style.setProperty('--d', '520ms');
+    effectLayer.appendChild(fl); setTimeout(function(){ fl.remove(); }, 600);
+    spawnSlash({ w:'125%', t:'58px', c:'#facc15', r:-24, g:'18px', d:520 });
+    var nm = document.createElement('div'); nm.className = 'sfx-name'; nm.style.setProperty('--c', '#b45309'); nm.textContent = WEAPON_TRAITS.sword.name + '！';
+    effectLayer.appendChild(nm); setTimeout(function(){ nm.remove(); }, 1300);
+    stageEl.classList.remove('shake-big'); void stageEl.offsetWidth; stageEl.classList.add('shake-big');
+    setTimeout(function(){ stageEl.classList.remove('shake-big'); }, 520);
+    playTone(90, 0.35, 'sawtooth', 0.14);
+    return;
+  }
+  if(kind === 'bow'){
+    var rr = Math.random()*20 - 10, tt = Math.max(9, t * 0.6) + 'px', ww = Math.max(45, wPct) + '%';
+    spawnSlash({ w:ww, t:tt, c:'#22d3ee', r:rr, dy:-22, g:'10px', d:340 });
+    spawnSlash({ w:ww, t:tt, c:'#22d3ee', r:rr, dy:0, g:'10px', d:340, delay:70 });
+    spawnSlash({ w:ww, t:tt, c:'#22d3ee', r:rr, dy:22, g:'10px', d:340, delay:140 });
+    return;
+  }
+  if(kind === 'axe'){
+    spawnSlash({ w:Math.max(40, wPct) + '%', t:(t + 10 + axeStacks * 6) + 'px', c:'#fb923c', r:(Math.random() < 0.5 ? -62 : 62), g:'12px', d:380 });
+    return;
+  }
+  spawnSlash({ w:wPct + '%', t:t + 'px', c:c, r:r, g:(6 + ratio * 8) + 'px', d:340 });
 }
 
 function spawnFloatingText(text, cls, holdMs){
