@@ -192,9 +192,10 @@ async function refreshGuess() {
   if (!JUDGE) return;
   const tok = ++GTOKEN, sig = await judgeSig(), memo = getMemo(sig);
   if (tok !== GTOKEN) return;
-  const all = rows.filter(r => !r.blocked && !r.junk && !r.reg);   // 除外の 中も ぜんぶ しらべなおす
+  const all = rows.filter(r => !r.blocked && !r.junk && !r.reg);
   const list = [];
-  all.forEach(r => { const j = memo[r.word]; if (j) applyJ(r, { t: j[0], g: j[1], msg: j[2] }); else list.push(r); });
+  // 除外の ものは ここでは しらべない（数が おおくて おそいため）。まえに しらべた こたえが あれば それを つかう。除外も しらべなおしたい ときは「振り分けなおす」
+  all.forEach(r => { const j = memo[r.word]; if (j) applyJ(r, { t: j[0], g: j[1], msg: j[2] }); else if (!r.excl) list.push(r); });
   render();
   let i = 0; const msg = document.getElementById('msg');
   const step = () => {
@@ -205,7 +206,7 @@ async function refreshGuess() {
       if (j && j.t) memo[r.word] = [j.t, j.g || '', j.msg || ''];
       applyJ(r, j);
     }
-    if (i < list.length) { msg.style.color = '#7a6a55'; msg.textContent = '「〇〇？」を さいしんに しています… ' + i + ' / ' + list.length + '（あたらしい ことばだけ）'; nextTick(step); }
+    if (i < list.length) { msg.style.color = '#7a6a55'; msg.textContent = '「〇〇？」を さいしんに しています… ' + i + ' / ' + list.length + '（あたらしい ことばだけ・除外は のぞく）'; nextTick(step); }
     else { msg.textContent = ''; msg.style.color = ''; jsave(sig, memo); render(); }
   };
   nextTick(step);
