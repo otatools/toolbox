@@ -2697,10 +2697,12 @@ return {recog:recog};
     decodeURIComponent(escape(atob('44GX44G/44GR44KTLOOBluODvOOCgeOCkyzjgb7jgarjgaTjga7jgojjgovjga7jgYTjgpPjgoAs44Gb44GE44KI44GPLOOBseOBhOOBiuOBvuOCk+OBj+OCiizjgaDjgpPjgZvjgYTjgY0='))).split(',').forEach(function (x) { BAD_FORCE[x] = 1; HV_SET[x] = 1; });
     decodeURIComponent(escape(atob('44GK44Gx44GELOOBieOBo+OBseOBhCzjgYrjgaTjgbDjgYQs44GK44Gj44Gx44GGLOOBiuOBsOOBo+OBhCzjgYrjgaHjgpPjgaHjgZcs44GK44KT44Gq44Gv44Gu44Gx44KT44GkLOOBiuOCk+OBr+OBruOBseOCk+OBpA=='))).split(',').forEach(function (x) { BAD_FORCE[x] = 1; });
     var HV_RX = new RegExp('^(?:(?:' + HV_EX.join('|') + ')(?:やろう|やろー|め|だ|だよ|よ|ね|な|ちゃん|くん|ー|っ)*)+$');
-    function isHeavy(w) { if (!isBad(w)) return false; if (HV_SET[w] || HV_RX.test(w)) return true; w = w.split('ください').join('・'); for (var hi = 0; hi < HV_SUB.length; hi++) if (w.indexOf(HV_SUB[hi]) >= 0) return true; var ps = w.split('・'); for (var pj = 0; pj < ps.length; pj++) if (ps[pj] && (HV_SET[ps[pj]] || HV_RX.test(ps[pj]))) return true; return false; }
+    function isHeavy(w) { if (!isBad(w)) return false; if (HV_SET[w] || HV_RX.test(w) || HV_SK.test(w)) return true; var wt = w.replace(/(?:[ぁぃぅぇぉっ〜]|ーー)[ぁぃぅぇぉっー〜]*$/, ''); if (wt !== w && wt.length >= 2 && isHeavy(wt)) return true; w = w.split('ください').join('・'); for (var hi = 0; hi < HV_SUB.length; hi++) if (w.indexOf(HV_SUB[hi]) >= 0) return true; var ps = w.split('・'); for (var pj = 0; pj < ps.length; pj++) if (ps[pj] && (HV_SET[ps[pj]] || HV_RX.test(ps[pj]))) return true; return false; }
     window.__isHeavy = function (w) { try { return isHeavy(String(w || '')); } catch (e) { return false; } };
-    function isBad(w) { if (BAD_FORCE[w]) return true; if (w.length >= 4 && /^ね?(?:しね)+し?$/.test(w)) return true; if (/^(?:えーあい|あい)しね$/.test(w)) return true;   // 「ねしねしねし」「しねしね」なども「しね」として 禁止 var kp = w.split('ください'); if (kp.length > 1) { for (var ki = 0; ki < kp.length; ki++) if (kp[ki] && BAD_FORCE[kp[ki]]) return true; }
+    var HV_SK = new RegExp(decodeURIComponent(escape(atob('44GX44Gt44GL44GZ'))));   // 「〇〇かす」と いっしょの ことば（ごら など が ついても）は 悪質
+    function isBad(w) { if (BAD_FORCE[w]) return true; if (HV_SK.test(w)) return true; if (w.length >= 4 && /^ね?(?:しね)+し?$/.test(w)) return true; if (/^(?:えーあい|あい)しね$/.test(w)) return true;   // 「ねしねしねし」「しねしね」なども「しね」として 禁止 var kp = w.split('ください'); if (kp.length > 1) { for (var ki = 0; ki < kp.length; ki++) if (kp[ki] && BAD_FORCE[kp[ki]]) return true; }
         if (PREFER[w] || DICT[w]) return false;   // 絵が ある ことばは、つかえる ことば
+        var wt = w.replace(/(?:[ぁぃぅぇぉっ〜]|ーー)[ぁぃぅぇぉっー〜]*$/, ''); if (wt !== w && wt.length >= 2 && !(BAD_OK[w] === 2) && isBad(wt)) return true;   // 「〇〇ぁぁぁ」「〇〇ー」の ように のばしただけ
         if (BAD_OK[w] === 2 || (BAD_OK[w] && (PREFER[w] || DICT[w]))) return false; return !!badHit(w); }
     window.__isBad = isBad; window.__badHit = badHit;
     var blockMsg = document.getElementById('blockMsg'), blockTimer = 0;
