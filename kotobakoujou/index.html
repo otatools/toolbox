@@ -4189,18 +4189,14 @@ return {recog:recog};
         if (g.slice(0, 2) !== 'B:' && g.slice(0, 2) !== 'S:') g = 'S:' + g;
         var c = orderPool().filter(function (w) { return !own[w] && !ex[w] && inTab(genreOf(w), g); });
         // だれでも、やさしい ことば（レベル1）を ぜんぶ つくってから レベル2、レベル2を ぜんぶ つくってから レベル3 が でる
+        // おなじ レベルの なかでは、じしょの はじめの ほうに ある（よく つかう・わかりやすい）ことばから じゅんに だす。
+        // （あとから たした ことばほど めずらしい ものが おおいので、まえの ほう 12こ くらいの なかから えらぶ）
         var B = { 1: [], 2: [], 3: [] };
-        c.forEach(function (w) { B[lvOf(w)].push(w); });
-        var r = [];
+        c.forEach(function (w) { B[lvOf(w)].push(w); });   // c は じしょの じゅんばん
+        var r = [], WIN = Math.max(12, n * 2);
         for (var lv = 1; lv <= 3 && r.length < n; lv++) {
             var a = B[lv];
-            while (a.length && r.length < n) r.push(a.splice(Math.floor(Math.random() * a.length), 1)[0]);
-        }
-        // ときどき（5かいに 1かいくらい）1つだけ、1つ うえの レベルを まぜる
-        if (n >= 3 && r.length === n && Math.random() < 0.2) {
-            var top = lvOf(r[0]); r.forEach(function (w) { if (lvOf(w) < top) top = lvOf(w); });
-            var up = B[top + 1];
-            if (up && up.length) { for (var q = r.length - 1; q >= 0; q--) { if (lvOf(r[q]) === top) { r[q] = up[Math.floor(Math.random() * up.length)]; break; } } }
+            while (a.length && r.length < n) r.push(a.splice(Math.floor(Math.random() * Math.min(WIN, a.length)), 1)[0]);
         }
         for (var i = r.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = r[i]; r[i] = r[j]; r[j] = tmp; }
         return r;
