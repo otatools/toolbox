@@ -74,7 +74,8 @@
     'use strict';
     var SRC_DIR = new URL('../kotobakoujou/', location.href).href;   // １の フォルダ
     var SRC = SRC_DIR + 'index.html';
-    var KANJI_JS = new URL('kanji.js', location.href).href + '?v=2';
+    var KANJI_BASE = new URL('kanji.js', location.href).href;
+    var KANJI_JS = KANJI_BASE + '?v=2';   // 漢字データの あたらしさを たしかめられなかった ときに つかう
     var VIEW_ID = '48';   // 閲覧数カウントの 番号（ポータルの 番号と そろえる）
 
     var msg = document.getElementById('kk2Msg'), retry = document.getElementById('kk2Retry'), dots = document.getElementById('kk2Dots');
@@ -86,7 +87,16 @@
 
     function start() {
         if (!window.fetch) { fail(); return; }
-        fetch(SRC).then(function (r) {
+        // 漢字データ（kanji.js）が あたらしく なっていないかを 先に たしかめる（中身は 変わった ときだけ 読みなおす）
+        var chk = fetch(KANJI_BASE, { method: 'HEAD', cache: 'no-cache' }).then(function (r) {
+            var t = r.ok ? (r.headers.get('etag') || r.headers.get('last-modified') || '') : '';
+            t = t.replace(/[^0-9A-Za-z]/g, '').slice(-24);
+            if (t) KANJI_JS = KANJI_BASE + '?m=' + t;
+        }).catch(function () {});
+        var wait = new Promise(function (ok) { setTimeout(ok, 2500); });   // たしかめに 時間が かかりすぎたら 待たない
+        Promise.race([chk, wait]).then(function () {
+            return fetch(SRC, { cache: 'no-cache' });
+        }).then(function (r) {
             if (!r.ok) throw new Error('http ' + r.status);
             return r.text();
         }).then(function (html) {
